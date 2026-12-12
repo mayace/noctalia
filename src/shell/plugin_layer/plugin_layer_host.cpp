@@ -133,6 +133,12 @@ bool PluginLayerHost::onPointerEvent(const PointerEvent& event) {
   return true;
 }
 
+void PluginLayerHost::onKeyboardFocusLost(wl_surface* surface) {
+  if (auto* instance = findInstance(surface)) {
+    instance->releaseCapturedKeys();
+  }
+}
+
 bool PluginLayerHost::onKeyboardEvent(const KeyboardEvent& event) {
   // Only the surface the compositor reports as keyboard-focused receives keys; a layer with
   // keyboard = "none" never matches.

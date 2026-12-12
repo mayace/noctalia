@@ -8,6 +8,7 @@
 #include "notification/notifications.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
+#include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "scripting/plugin_runtime_context.h"
 #include "ui/builders.h"
@@ -106,6 +107,7 @@ PluginLayer::PluginLayer(
 }
 
 PluginLayer::~PluginLayer() {
+  releaseCapturedKeys();
   scripting::PluginIpcRouter::instance().unregisterEndpoint(this);
   *m_alive = false;
   m_scriptWatcher.stop();
@@ -186,6 +188,9 @@ bool PluginLayer::initialize(const scripting::PluginLayerConfig& config) {
 }
 
 void PluginLayer::applyConfig(const scripting::PluginLayerConfig& config) {
+  if (config.keyboard == scripting::PluginLayerKeyboard::None) {
+    releaseCapturedKeys();
+  }
   m_config = config;
   if (m_surface == nullptr) {
     return;
@@ -358,7 +363,58 @@ void PluginLayer::onPointerEvent(const PointerEvent& event) {
   syncAfterInput();
 }
 
+void PluginLayer::releaseCapturedKeys() {
+  if (m_runtime && m_runtime->hasOnKey()) {
+    for (const auto& [key, spec] : m_heldKeys) {
+      (void)m_runtime->enqueueCallArgs("onKey", scripting::ScriptArgs{spec, false, false}, makeScriptSnapshot());
+    }
+  }
+  m_heldKeys.clear();
+}
+
+bool PluginLayer::captureKey(const KeyboardEvent& event) {
+  if (m_config.captureKeys.empty()
+      || m_config.keyboard == scripting::PluginLayerKeyboard::None
+      || !m_runtime
+      || !m_runtime->hasOnKey()) {
+    return false;
+  }
+
+  // Track physical keys so releasing a modifier first still ends the original chord.
+  if (auto held = m_heldKeys.find(event.key); held != m_heldKeys.end()) {
+    const auto& spec = held->second;
+    if (!event.pressed) {
+      (void)m_runtime->enqueueCallArgs("onKey", scripting::ScriptArgs{spec, false, false}, makeScriptSnapshot());
+      m_heldKeys.erase(held);
+    } else if (event.repeat) {
+      (void)m_runtime->enqueueCallArgs(
+          "onKey", scripting::ScriptArgs{spec, true, true}, makeScriptSnapshot(),
+          {.coalesce = true, .droppable = true, .coalesceKey = "onKey-repeat-" + spec}
+      );
+    }
+    return true;
+  }
+  if (!event.pressed || event.repeat || event.preedit) {
+    return false;
+  }
+  const auto* focused = m_inputDispatcher.focusedArea();
+  if (focused && focused->textInputClient() && isPlainPrintableKey(event.utf32, event.modifiers, event.preedit)) {
+    return false;
+  }
+  for (const auto& [spec, chord] : m_config.captureKeys) {
+    if (keyChordMatches(chord, event.sym, event.modifiers)) {
+      m_heldKeys.emplace(event.key, spec);
+      (void)m_runtime->enqueueCallArgs("onKey", scripting::ScriptArgs{spec, true, false}, makeScriptSnapshot());
+      return true;
+    }
+  }
+  return false;
+}
+
 void PluginLayer::onKeyboardEvent(const KeyboardEvent& event) {
+  if (captureKey(event)) {
+    return;
+  }
   m_inputDispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
   syncAfterInput();
 }
@@ -415,6 +471,7 @@ void PluginLayer::reloadScript() {
     notify::error("Noctalia", i18n::tr("bar.widgets.scripted.reload-failed"), name);
     return;
   }
+  releaseCapturedKeys();
   // Tick opt-ins and interval reset to defaults; the reloaded script re-declares them.
   m_needsFrameTick = false;
   m_updateIntervalMs = kDefaultUpdateIntervalMs;

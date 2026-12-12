@@ -189,6 +189,28 @@ namespace scripting {
       config.keyboard = *keyboard;
     }
 
+    if (const auto node = table["capture_keys"]) {
+      const auto* keys = node.as_array();
+      if (!keys || config.keyboard == PluginLayerKeyboard::None) {
+        error = "capture_keys requires an array of chords and keyboard focus";
+        return false;
+      }
+      for (const auto& key : *keys) {
+        const auto* spec = key.as_string();
+        try {
+          const auto chord = spec ? parseKeyChordSpec(spec->get()) : std::nullopt;
+          if (!chord) {
+            error = "capture_keys contains an invalid key chord";
+            return false;
+          }
+          config.captureKeys.emplace_back(spec->get(), *chord);
+        } catch (const std::exception& e) {
+          error = std::string("capture_keys: ") + e.what();
+          return false;
+        }
+      }
+    }
+
     if (const auto node = table["click_through"]) {
       const auto* value = node.as_boolean();
       if (value == nullptr) {

@@ -1,11 +1,14 @@
 #pragma once
 
+#include "core/input/key_chord.h"
 #include "scripting/plugin_manifest_table.h"
 
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace scripting {
 
@@ -49,6 +52,9 @@ namespace scripting {
     bool clickThrough = false;
     // "all", "focused" (resolved when shown), or an output connector name.
     std::string output = "all";
+
+    // Manifest only: keep the original spelling for onKey callbacks.
+    std::vector<std::pair<std::string, KeyChord>> captureKeys;
 
     bool operator==(const PluginLayerConfig&) const = default;
   };

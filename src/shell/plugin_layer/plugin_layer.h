@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 class ClipboardService;
 class CompositorPlatform;
@@ -63,6 +64,7 @@ public:
   bool pointerInside() const noexcept { return m_pointerInside; }
   void onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
+  void releaseCapturedKeys();
   void requestLayout();
 
   // PluginIpcEndpoint
@@ -99,7 +101,9 @@ private:
   ClipboardService* m_clipboard = nullptr;
   wl_output* m_output = nullptr;
   std::string m_outputName;
+  bool captureKey(const KeyboardEvent& event);
   scripting::PluginLayerConfig m_config;
+  std::unordered_map<std::uint32_t, std::string> m_heldKeys;
 
   std::shared_ptr<scripting::ScriptRuntime> m_runtime;
   scripting::ScriptRuntime::SubscriberId m_runtimeSubscription = 0;
