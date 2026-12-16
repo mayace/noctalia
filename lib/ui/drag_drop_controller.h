@@ -11,6 +11,7 @@ class RenderProxyNode;
 
 class DragDropController {
 public:
+  // Lifecycle events use the same dispatch path with an empty target.
   using DropCallback = std::function<void(std::string callback, std::string payload, std::string target)>;
 
   enum class State {
@@ -28,7 +29,8 @@ public:
   void arm(DragSource& source, float localX, float localY);
   void motion(DragSource& source, float localX, float localY);
   void release(DragSource& source, float localX, float localY);
-  void cancel();
+  // Suppress end only when the owning script is being discarded.
+  void cancel(bool notifyEnd = true);
 
   void sourceChanged(DragSource* source);
   void zoneChanged(DropZone* zone);
@@ -51,6 +53,7 @@ private:
   void updatePreview(float sceneX, float sceneY);
   void clearPreview();
   void clearState(bool restoreSourceVisual);
+  void finishDrag(bool acceptDrop);
 
   DropCallback m_dropCallback;
   State m_state = State::Idle;

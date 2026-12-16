@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 class DragDropController;
 class InputArea;
@@ -32,6 +33,13 @@ public:
   // that wraps a whole item stay clickable (its input area covers the item).
   void setOnClick(std::function<void()> handler);
   void fireClick();
+  // Optional script handler names; empty names opt out of lifecycle events.
+  void setDragCallbacks(std::string start, std::string end) {
+    m_onDragStart = std::move(start);
+    m_onDragEnd = std::move(end);
+  }
+  const std::string& onDragStart() const noexcept { return m_onDragStart; }
+  const std::string& onDragEnd() const noexcept { return m_onDragEnd; }
   void setDragging(bool dragging);
   void setSize(float width, float height) override;
 
@@ -59,6 +67,8 @@ private:
   std::string m_dragType;
   std::string m_payload;
   std::string m_tooltip;
+  std::string m_onDragStart;
+  std::string m_onDragEnd;
   std::function<void()> m_onClick;
   float m_sourceOpacity = 1.0F;
   std::size_t m_previewAncestor = 0;

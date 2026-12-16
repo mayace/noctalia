@@ -109,6 +109,8 @@ PluginLayer::~PluginLayer() {
   releaseCapturedKeys();
   scripting::PluginIpcRouter::instance().unregisterEndpoint(this);
   *m_alive = false;
+  // Teardown must not enqueue drag or hover events into a stopped runtime.
+  m_reconciler.setCallbackSink({});
   m_scriptWatcher.stop();
   m_updateTimer.stop();
   if (m_runtime != nullptr) {
@@ -119,6 +121,8 @@ PluginLayer::~PluginLayer() {
   }
   const bool hadKeyboardFocus =
       m_surface != nullptr && m_services.platform.lastKeyboardSurface() == m_surface->wlSurface();
+  // Detach the preview while its source and the scene are still alive.
+  m_reconciler.setDragDropOverlayRoot(nullptr);
   m_animations.cancelAll();
   m_inputDispatcher.setSceneRoot(nullptr);
   m_reconciler.reset();
@@ -190,6 +194,9 @@ void PluginLayer::applyConfig(const scripting::PluginLayerConfig& config) {
   if (config.keyboard == scripting::PluginLayerKeyboard::None) {
     releaseCapturedKeys();
   }
+  if (config.clickThrough && !m_config.clickThrough) {
+    m_reconciler.cancelDragDrop();
+  }
   m_config = config;
   if (m_surface == nullptr) {
     return;
@@ -243,6 +250,9 @@ void PluginLayer::buildScene() {
   m_sceneRoot->addChild(ui::column({.out = &m_flex, .align = FlexAlign::Stretch}));
 
   m_reconciler.reset();
+  // The surface-sized root keeps drag previews outside the reconciled content Flex.
+  m_reconciler.setDragDropEnabled(true);
+  m_reconciler.setDragDropOverlayRoot(m_sceneRoot.get());
   m_treeDirty = m_tree.has_value();
   m_reconciler.setCallbackSink([this](const ui::UiTreeReconciler::ControlCallback& callback) {
     if (m_runtime != nullptr) {
@@ -424,6 +434,8 @@ void PluginLayer::reloadScript() {
     return;
   }
   releaseCapturedKeys();
+  // Reload invalidates the old script's callback queue.
+  m_reconciler.cancelDragDrop(/*notifyEnd=*/false);
   // Tick opt-ins and interval reset to defaults; the reloaded script re-declares them.
   m_needsFrameTick = false;
   m_updateIntervalMs = kDefaultUpdateIntervalMs;
@@ -449,6 +461,7 @@ void PluginLayer::handleScriptResult(const scripting::ScriptResult& result) {
     m_hasOnIpcKnown = true;
   }
   if (result.unhealthy) {
+    m_reconciler.cancelDragDrop(/*notifyEnd=*/false);
     m_updateTimer.stop();
     m_needsFrameTick = false;
     kLog.warn("layer '{}' disabled after repeated script failures", m_entryId);

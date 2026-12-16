@@ -76,7 +76,7 @@ namespace {
 } // namespace
 
 DragDropController::~DragDropController() {
-  cancel();
+  clearState(true);
   for (auto* source : m_sources) {
     source->detachController(this);
   }
@@ -115,6 +115,7 @@ void DragDropController::arm(DragSource& source, float localX, float localY) {
   m_pointerOffsetY = m_startSceneY - sourceSceneY;
 }
 
+// Promote a press to a drag only once, then track the pointer in scene space.
 void DragDropController::motion(DragSource& source, float localX, float localY) {
   if (m_source != &source || m_state == State::Idle) {
     return;
@@ -122,7 +123,8 @@ void DragDropController::motion(DragSource& source, float localX, float localY) 
   float sceneX = 0.0F;
   float sceneY = 0.0F;
   scenePosition(source, localX, localY, sceneX, sceneY);
-  if (m_state == State::Armed) {
+  const bool starting = m_state == State::Armed;
+  if (starting) {
     const float dx = sceneX - m_startSceneX;
     const float dy = sceneY - m_startSceneY;
     if (std::hypot(dx, dy) < Style::dragStartThreshold * m_scale) {
@@ -134,8 +136,13 @@ void DragDropController::motion(DragSource& source, float localX, float localY) 
   }
   updatePreview(sceneX, sceneY);
   updateTarget(sceneX, sceneY);
+  // Dispatch last: the handler may render a tree without this source.
+  if (starting && !source.onDragStart().empty() && m_dropCallback) {
+    m_dropCallback(source.onDragStart(), m_payload, {});
+  }
 }
 
+// A release either activates a tap or resolves the final drop target.
 void DragDropController::release(DragSource& source, float localX, float localY) {
   if (m_source != &source || m_state == State::Idle) {
     return;
@@ -157,21 +164,37 @@ void DragDropController::release(DragSource& source, float localX, float localY)
   scenePosition(source, localX, localY, sceneX, sceneY);
   updateTarget(sceneX, sceneY);
 
-  std::string callback;
-  std::string payload;
-  std::string targetValue;
-  if (m_target != nullptr) {
-    callback = m_target->onDrop();
-    payload = m_payload;
-    targetValue = m_targetValue;
+  finishDrag(true);
+}
+
+// Only a release can accept a drop. Reset before dispatch so a handler that
+// removes the source or cancels again cannot finish the same drag twice.
+void DragDropController::finishDrag(bool acceptDrop) {
+  if (m_state != State::Dragging) {
+    clearState(true);
+    return;
   }
+  const std::string end = m_source->onDragEnd();
+  const std::string drop = acceptDrop && m_target != nullptr ? std::string(m_target->onDrop()) : std::string{};
+  auto payload = std::move(m_payload);
+  auto value = std::move(m_targetValue);
   clearState(true);
-  if (!callback.empty() && m_dropCallback) {
-    m_dropCallback(std::move(callback), std::move(payload), std::move(targetValue));
+  if (!drop.empty() && m_dropCallback) {
+    m_dropCallback(drop, payload, std::move(value));
+  }
+  if (!end.empty() && m_dropCallback) {
+    m_dropCallback(end, std::move(payload), {});
   }
 }
 
-void DragDropController::cancel() { clearState(true); }
+// Abort an armed press silently or end an active drag without a drop.
+void DragDropController::cancel(bool notifyEnd) {
+  if (notifyEnd) {
+    finishDrag(false);
+  } else {
+    clearState(true);
+  }
+}
 
 void DragDropController::sourceChanged(DragSource* source) {
   if (source != nullptr && source == m_source) {
@@ -216,6 +239,7 @@ void DragDropController::unregisterSource(DragSource* source) {
   m_payload.clear();
 }
 
+// A disappearing active target cancels the drag without touching the dying zone.
 void DragDropController::unregisterDropZone(DropZone* zone) {
   m_dropZones.erase(zone);
   if (zone == nullptr || zone != m_target) {
@@ -223,7 +247,7 @@ void DragDropController::unregisterDropZone(DropZone* zone) {
   }
   m_target = nullptr;
   m_targetValue.clear();
-  clearState(true);
+  cancel();
 }
 
 void DragDropController::cancelIfParticipantIn(const Node* subtree) {

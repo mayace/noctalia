@@ -646,10 +646,10 @@ namespace ui {
           "justify", "stickToBottom", "onScroll", "scrollToBottomRev", "revealKey"
       };
       static const std::unordered_set<std::string> kDragSource = {
-          "width",           "height",         "flexGrow",   "opacity",  "visible", "gap",     "padding",
-          "paddingH",        "paddingV",       "align",      "justify",  "fill",    "radius",  "border",
-          "borderWidth",     "minWidth",       "minHeight",  "dragType", "payload", "enabled", "tooltip",
-          "previewAncestor", "liftFromLayout", "grabCursor", "onClick",  "clip"
+          "width",           "height",         "flexGrow",   "opacity",  "visible", "gap",         "padding",
+          "paddingH",        "paddingV",       "align",      "justify",  "fill",    "radius",      "border",
+          "borderWidth",     "minWidth",       "minHeight",  "dragType", "payload", "enabled",     "tooltip",
+          "previewAncestor", "liftFromLayout", "grabCursor", "onClick",  "clip",    "onDragStart", "onDragEnd"
       };
       static const std::unordered_set<std::string> kDropZone = {
           "width",       "height",       "flexGrow",  "opacity", "visible", "gap",    "padding",
@@ -767,7 +767,11 @@ namespace ui {
     });
   }
 
-  UiTreeReconciler::~UiTreeReconciler() { reset(); }
+  UiTreeReconciler::~UiTreeReconciler() {
+    // The host may already have released its script runtime.
+    m_sink = {};
+    reset();
+  }
 
   void UiTreeReconciler::setScale(float scale) {
     m_scale = scale;
@@ -788,7 +792,8 @@ namespace ui {
 
   void UiTreeReconciler::setDragDropOverlayRoot(Node* root) { m_dragDropController->setOverlayRoot(root); }
 
-  void UiTreeReconciler::cancelDragDrop() { m_dragDropController->cancel(); }
+  // Keep the scene mounted while aborting the current gesture.
+  void UiTreeReconciler::cancelDragDrop(bool notifyEnd) { m_dragDropController->cancel(notifyEnd); }
 
   bool UiTreeReconciler::reconcile(Flex& host, const UiTreeNode& tree, Renderer& renderer) {
     std::vector<UiTreeNode> desired;
@@ -808,7 +813,7 @@ namespace ui {
 
   std::unique_ptr<Node> UiTreeReconciler::createControl(const UiTreeNode& desired) {
     if (isDragDropType(desired.type) && !m_dragDropEnabled) {
-      kLog.error("ui tree: '{}' is only supported in plugin panels and bar widgets; node skipped", desired.type);
+      kLog.error("ui tree: '{}' requires a host with drag and drop enabled; node skipped", desired.type);
       return nullptr;
     }
     // ui.* flex containers default to stretching children across the cross axis
@@ -949,11 +954,18 @@ namespace ui {
         std::unique_ptr<Node> node;
         bool used = false;
       };
+      // A start handler can insert sibling targets. Temporary detach/re-add
+      // preserves the same nodes and input capture; only unmatched subtrees
+      // actually disappear. Keep eager cancellation for ordinary drags.
+      const auto* source = m_dragDropController->activeSource();
+      const bool revealingTargets = source != nullptr && source->dragging() && !source->onDragStart().empty();
       std::vector<Detached> detached;
       detached.reserve(slots.size());
       for (auto& slot : slots) {
         if (slot.node != nullptr) {
-          m_dragDropController->cancelIfParticipantIn(slot.node);
+          if (!revealingTargets) {
+            m_dragDropController->cancelIfParticipantIn(slot.node);
+          }
           auto owned = parent.removeChild(slot.node);
           detached.push_back(Detached{.slot = std::move(slot), .node = std::move(owned)});
         }
@@ -996,6 +1008,9 @@ namespace ui {
       for (const auto& leftover : detached) {
         if (leftover.used) {
           continue;
+        }
+        if (revealingTargets) {
+          m_dragDropController->cancelIfParticipantIn(leftover.node.get());
         }
         if (subtreeOwnsHover(leftover.slot)) {
           closeHover();
@@ -1694,6 +1709,9 @@ namespace ui {
         warnMistypedOptionalProp(desired, "grabCursor", "a boolean");
       }
       source->setGrabCursor(grabCursor == nullptr || *grabCursor);
+      const auto* start = callbackProp(desired, "onDragStart");
+      const auto* end = callbackProp(desired, "onDragEnd");
+      source->setDragCallbacks(start ? *start : "", end ? *end : "");
       if (const std::string* onClick = callbackProp(desired, "onClick"); onClick != nullptr) {
         if (*onClick != slot.callbackName) {
           slot.callbackName = *onClick;

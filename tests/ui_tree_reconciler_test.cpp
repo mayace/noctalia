@@ -1674,6 +1674,65 @@ int main() {
     }
   }
 
+  // Lifecycle callbacks can reveal a target while retaining the captured source.
+  {
+    ui::UiTreeReconciler reconciler;
+    reconciler.setDragDropEnabled(true);
+    Flex host;
+    ui::UiTreeNode tree = makeNode("row");
+    tree.props.emplace("gap", 20.0);
+    tree.children.push_back(makeDragSource("source", "keybind", "bind:42"));
+    tree.children.front().props.emplace("onDragStart", std::string("start"));
+    tree.children.front().props.emplace("onDragEnd", std::string("end"));
+    std::vector<std::string> events;
+    reconciler.setCallbackSink([&](const ui::UiTreeReconciler::ControlCallback& event) {
+      events.push_back(event.fn + ":" + event.arg1 + ":" + event.arg2);
+      if (event.fn == "drop") {
+        reconciler.cancelDragDrop(); // A reentrant cancellation must not duplicate end.
+      }
+    });
+    reconciler.reconcile(host, tree, renderer);
+    auto* row = host.children().front().get();
+    auto* source = dynamic_cast<DragSource*>(row->children().front().get());
+    TEST_CHECK(source != nullptr);
+    if (source != nullptr) {
+      layoutDragTree(host, source, renderer);
+      auto* area = source->inputArea();
+      area->dispatchPress(2, 2, BTN_LEFT, true);
+      area->dispatchPress(2, 2, BTN_LEFT, false);
+      TEST_CHECK(events.empty());
+      const auto begin = [&] {
+        area->dispatchPress(2, 2, BTN_LEFT, true);
+        area->dispatchMotion(3 + Style::dragStartThreshold, 2);
+      };
+      begin();
+      TEST_CHECK(events == std::vector<std::string>{"start:bind:42:"});
+      tree.children.push_back(makeDropZone("zone", {"keybind"}, "work", "drop"));
+      reconciler.reconcile(host, tree, renderer);
+      layoutDragTree(host, source, renderer);
+      TEST_CHECK(row->children().front().get() == source && source->dragging());
+      float x = 0, y = 0;
+      sourceLocalPointFor(*source, *row->children().back(), x, y);
+      area->dispatchMotion(x, y);
+      area->dispatchPress(x, y, BTN_LEFT, false);
+      TEST_CHECK((events == std::vector<std::string>{"start:bind:42:", "drop:bind:42:work", "end:bind:42:"}));
+      events.clear();
+      begin();
+      area->dispatchPress(-20, -20, BTN_LEFT, false);
+      TEST_CHECK((events == std::vector<std::string>{"start:bind:42:", "end:bind:42:"}));
+      events.clear();
+      begin();
+      reconciler.cancelDragDrop(/*notifyEnd=*/false);
+      TEST_CHECK(!source->dragging() && events == std::vector<std::string>{"start:bind:42:"});
+      events.clear();
+      begin();
+      tree.children.clear();
+      reconciler.reconcile(host, tree, renderer);
+      reconciler.cancelDragDrop();
+      TEST_CHECK((events == std::vector<std::string>{"start:bind:42:", "end:bind:42:"}));
+    }
+  }
+
   // hitSlop expands only drag targeting, not layout. A pointer can therefore
   // select a 3px insertion marker from the adjacent row without adding visible
   // whitespace or changing ordinary input hit testing.
