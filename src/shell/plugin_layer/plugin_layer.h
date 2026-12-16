@@ -64,6 +64,7 @@ public:
   bool pointerInside() const noexcept { return m_pointerInside; }
   void onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
+  // End held chords when keyboard focus or the script instance goes away.
   void releaseCapturedKeys();
   void requestLayout();
 
@@ -79,6 +80,8 @@ private:
   void prepareFrame(bool needsUpdate, bool needsLayout);
   void layoutScene(Renderer& renderer);
   void syncAfterInput();
+  // Return true only when the layer consumes the event instead of normal input dispatch.
+  bool captureKey(const KeyboardEvent& event);
   void startScript();
   void reloadScript();
   void startUpdateTimer();
@@ -101,7 +104,6 @@ private:
   ClipboardService* m_clipboard = nullptr;
   wl_output* m_output = nullptr;
   std::string m_outputName;
-  bool captureKey(const KeyboardEvent& event);
   scripting::PluginLayerConfig m_config;
   std::unordered_map<std::uint32_t, std::string> m_heldKeys;
 
