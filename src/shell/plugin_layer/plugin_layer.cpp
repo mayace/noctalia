@@ -10,6 +10,7 @@
 #include "render/render_target.h"
 #include "render/scene/node.h"
 #include "scripting/plugin_runtime_context.h"
+#include "shell/tooltip/tooltip_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "wayland/wayland_connection.h"
@@ -105,6 +106,7 @@ PluginLayer::PluginLayer(
   scripting::PluginIpcRouter::instance().registerEndpoint(this);
 }
 
+// Stop script callbacks and release child popups before destroying the layer.
 PluginLayer::~PluginLayer() {
   releaseCapturedKeys();
   scripting::PluginIpcRouter::instance().unregisterEndpoint(this);
@@ -124,6 +126,10 @@ PluginLayer::~PluginLayer() {
   // Detach the preview while its source and the scene are still alive.
   m_reconciler.setDragDropOverlayRoot(nullptr);
   m_animations.cancelAll();
+  m_inputDispatcher.setHoverChangeCallback({});
+  if (m_surface != nullptr) {
+    TooltipManager::instance().forceDestroyForParent(m_surface->layerSurface());
+  }
   m_inputDispatcher.setSceneRoot(nullptr);
   m_reconciler.reset();
   m_flex = nullptr;
@@ -244,6 +250,7 @@ float PluginLayer::contentScale() const {
   return m_services.config != nullptr ? std::max(0.01F, m_services.config->config().accessibility.uiScale) : 1.0F;
 }
 
+// Bind the plugin UI and input callbacks to this output’s layer surface.
 void PluginLayer::buildScene() {
   uiAssertNotRendering("PluginLayer::buildScene");
   if (m_sceneRoot != nullptr || m_surface == nullptr) {
@@ -270,6 +277,9 @@ void PluginLayer::buildScene() {
   m_reconciler.setFocusRequestSink([this](InputArea* area) { m_pendingFocusArea = area; });
 
   m_inputDispatcher.setSceneRoot(m_sceneRoot.get());
+  m_inputDispatcher.setHoverChangeCallback([this](InputArea* /*old*/, InputArea* next) {
+    TooltipManager::instance().onHoverChange(next, m_surface->layerSurface(), m_output);
+  });
   m_inputDispatcher.setTextInputContext(m_surface->wlSurface(), m_services.platform.wayland().textInputService());
   m_inputDispatcher.setCursorShapeCallback([this](std::uint32_t serial, std::uint32_t shape) {
     m_services.platform.setCursorShape(serial, shape);
