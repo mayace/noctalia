@@ -190,12 +190,17 @@ bool PluginLayer::initialize(const scripting::PluginLayerConfig& config) {
   return true;
 }
 
+// Update the mapped surface and cancel in-flight input before its permissions change.
 void PluginLayer::applyConfig(const scripting::PluginLayerConfig& config) {
   if (config.keyboard == scripting::PluginLayerKeyboard::None) {
     releaseCapturedKeys();
   }
   if (config.clickThrough && !m_config.clickThrough) {
     m_reconciler.cancelDragDrop();
+    if (config.interactiveOutput != "all" && m_pointerInside) {
+      m_pointerInside = false;
+      m_inputDispatcher.pointerLeave();
+    }
   }
   m_config = config;
   if (m_surface == nullptr) {
@@ -345,7 +350,11 @@ void PluginLayer::syncAfterInput() {
   }
 }
 
+// Ignore queued events while the compositor is applying the new input region.
 void PluginLayer::onPointerEvent(const PointerEvent& event) {
+  if (m_config.interactiveOutput != "all" && m_config.clickThrough) {
+    return;
+  }
   const auto x = static_cast<float>(event.sx);
   const auto y = static_cast<float>(event.sy);
   switch (event.type) {
@@ -372,7 +381,11 @@ void PluginLayer::onPointerEvent(const PointerEvent& event) {
   syncAfterInput();
 }
 
+// Seat focus notifications can lag behind an input handoff by a Wayland round trip.
 void PluginLayer::onKeyboardEvent(const KeyboardEvent& event) {
+  if (m_config.interactiveOutput != "all" && m_config.keyboard == scripting::PluginLayerKeyboard::None) {
+    return;
+  }
   if (captureKey(event)) {
     return;
   }

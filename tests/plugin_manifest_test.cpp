@@ -1245,6 +1245,34 @@ int main() {
     TEST_CHECK(entry.layerVisible);
   }
 
+  // Input selection must not retarget surfaces or lose the entry's configured permissions.
+  {
+    scripting::PluginLayerConfig config;
+    config.keyboard = scripting::PluginLayerKeyboard::OnDemand;
+    TEST_CHECK(config.forOutput("DP-2") == config);
+    scripting::PluginLayerConfigPatch patch;
+    patch.interactiveOutput = "DP-1";
+    scripting::applyPluginLayerPatch(config, patch);
+    TEST_CHECK(config.output == "all");
+    TEST_CHECK(config.forOutput("DP-1").keyboard == scripting::PluginLayerKeyboard::OnDemand);
+    TEST_CHECK(!config.forOutput("DP-1").clickThrough);
+    TEST_CHECK(config.forOutput("DP-2").keyboard == scripting::PluginLayerKeyboard::None);
+    TEST_CHECK(config.forOutput("DP-2").clickThrough);
+    TEST_CHECK(config.forOutput("").clickThrough);
+    patch.interactiveOutput = "DP-2";
+    scripting::applyPluginLayerPatch(config, patch);
+    TEST_CHECK(config.forOutput("DP-1").clickThrough);
+    TEST_CHECK(!config.forOutput("DP-2").clickThrough);
+    patch.interactiveOutput = "";
+    scripting::applyPluginLayerPatch(config, patch);
+    TEST_CHECK(config.forOutput("").clickThrough);
+    TEST_CHECK(config.forOutput("DP-2").keyboard == scripting::PluginLayerKeyboard::None);
+    patch.interactiveOutput = "all";
+    scripting::applyPluginLayerPatch(config, patch);
+    TEST_CHECK(config.forOutput("DP-1").keyboard == scripting::PluginLayerKeyboard::OnDemand);
+    TEST_CHECK(!config.forOutput("DP-2").clickThrough);
+  }
+
   const auto layerOldApiPath = root / "layer-old-api" / "plugin.toml";
   TEST_CHECK(writeManifest(
       layerOldApiPath,

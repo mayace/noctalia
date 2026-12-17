@@ -20,6 +20,16 @@ namespace scripting {
 
   } // namespace
 
+  PluginLayerConfig PluginLayerConfig::forOutput(std::string_view connector) const {
+    auto effective = *this;
+    if (interactiveOutput != "all" && (connector.empty() || interactiveOutput != connector)) {
+      effective.keyboard = PluginLayerKeyboard::None;
+      effective.clickThrough = true;
+    }
+    return effective;
+  }
+
+  // Merge only supplied properties; the entry retains its original input settings while masked.
   void applyPluginLayerPatch(PluginLayerConfig& config, const PluginLayerConfigPatch& patch) {
     if (patch.layer.has_value()) {
       config.layer = *patch.layer;
@@ -51,6 +61,9 @@ namespace scripting {
     }
     if (patch.output.has_value()) {
       config.output = *patch.output;
+    }
+    if (patch.interactiveOutput) {
+      config.interactiveOutput = *patch.interactiveOutput;
     }
   }
 

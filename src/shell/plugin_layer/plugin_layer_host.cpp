@@ -61,6 +61,7 @@ void PluginLayerHost::reload(std::vector<Definition> definitions) {
   }
 }
 
+// Apply an entry command without retargeting surfaces for input-only changes.
 void PluginLayerHost::command(
     scripting::PluginLayerCommand command, const std::string& entryId, const scripting::PluginLayerConfigPatch& patch
 ) {
@@ -89,8 +90,19 @@ void PluginLayerHost::command(
         return output == nullptr || !targetsOutput(*entry, *output);
       });
     }
+    // Release the previous owner before enabling the next one, regardless of output enumeration order.
+    // Otherwise an on-demand request can be rejected while the old surface still holds the seat.
+    PluginLayer* selected = nullptr;
     for (auto& instance : entry->instances) {
-      instance->applyConfig(entry->config);
+      const auto connector = instance->ipcOutputName();
+      if (!connector.empty() && connector == entry->config.interactiveOutput) {
+        selected = instance.get();
+      } else {
+        instance->applyConfig(entry->config.forOutput(connector));
+      }
+    }
+    if (selected != nullptr) {
+      selected->applyConfig(entry->config.forOutput(selected->ipcOutputName()));
     }
     syncInstances(*entry);
     break;
@@ -185,6 +197,7 @@ bool PluginLayerHost::targetsOutput(const Entry& entry, const WaylandOutput& out
   return output.connectorName == target;
 }
 
+// Apply the same input mask on initial show and hotplug, before a new surface can take focus.
 void PluginLayerHost::syncInstances(Entry& entry) {
   const auto& outputs = m_services.platform.outputs();
   std::erase_if(entry.instances, [&](const auto& instance) {
@@ -215,7 +228,7 @@ void PluginLayerHost::syncInstances(Entry& entry) {
         },
         output
     );
-    if (instance->initialize(entry.config)) {
+    if (instance->initialize(entry.config.forOutput(output.connectorName))) {
       entry.instances.push_back(std::move(instance));
     }
   }

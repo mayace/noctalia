@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+class Box;
 class DragDropController;
 class InputArea;
 
@@ -33,6 +34,10 @@ public:
   // that wraps a whole item stay clickable (its input area covers the item).
   void setOnClick(std::function<void()> handler);
   void fireClick();
+  // Only opt in to secondary clicks and keyboard navigation for interactive cards.
+  void setOnRightClick(std::function<void()> handler);
+  void setOnHover(std::function<void(bool)> handler);
+  void setFocusable(bool focusable);
   // Optional script handler names; empty names opt out of lifecycle events.
   void setDragCallbacks(std::string start, std::string end) {
     m_onDragStart = std::move(start);
@@ -57,6 +62,7 @@ protected:
   void doLayout(Renderer& renderer) override;
 
 private:
+  void refreshFocusRing();
   void applyVisualState();
   void applyTooltip();
   void applyCursor();
@@ -70,6 +76,9 @@ private:
   std::string m_onDragStart;
   std::string m_onDragEnd;
   std::function<void()> m_onClick;
+  std::function<void()> m_onRightClick;
+  std::function<void(bool)> m_onHover;
+  Box* m_focusRing = nullptr;
   float m_sourceOpacity = 1.0F;
   std::size_t m_previewAncestor = 0;
   bool m_enabled = true;

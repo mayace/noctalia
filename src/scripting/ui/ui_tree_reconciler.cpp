@@ -649,7 +649,8 @@ namespace ui {
           "width",           "height",         "flexGrow",   "opacity",  "visible", "gap",         "padding",
           "paddingH",        "paddingV",       "align",      "justify",  "fill",    "radius",      "border",
           "borderWidth",     "minWidth",       "minHeight",  "dragType", "payload", "enabled",     "tooltip",
-          "previewAncestor", "liftFromLayout", "grabCursor", "onClick",  "clip",    "onDragStart", "onDragEnd"
+          "previewAncestor", "liftFromLayout", "grabCursor", "onClick",  "clip",    "onDragStart", "onDragEnd",
+          "onRightClick",    "onHover",        "focusable"
       };
       static const std::unordered_set<std::string> kDropZone = {
           "width",       "height",       "flexGrow",  "opacity", "visible", "gap",    "padding",
@@ -734,8 +735,8 @@ namespace ui {
     std::string key;
     Node* node = nullptr;
     std::string callbackName;             // last-wired button onClick / control onChange target
-    std::string rightCallbackName;        // last-wired button onRightClick target
-    std::string hoverCallbackName;        // last-wired onHover target (button/box/image/row/column)
+    std::string rightCallbackName;        // last-wired onRightClick target
+    std::string hoverCallbackName;        // last-wired onHover target
     std::string submitCallbackName;       // last-wired input onSubmit target
     std::string dragEndCallbackName;      // last-wired slider onDragEnd target
     std::string pointerMoveCallbackName;  // last-wired graph onPointerMove target
@@ -1575,6 +1576,7 @@ namespace ui {
     }
   }
 
+  // Sync a new or retained control's properties and script bindings before reconciling its children.
   void UiTreeReconciler::applyProps(Slot& slot, const UiTreeNode& desired, Renderer& renderer) {
     Node* node = slot.node;
     if (node == nullptr) {
@@ -1724,6 +1726,41 @@ namespace ui {
       } else if (!slot.callbackName.empty()) {
         slot.callbackName.clear();
         source->setOnClick(nullptr);
+      }
+      const bool* focusable = boolProp(desired, "focusable");
+      if (focusable == nullptr) {
+        warnMistypedOptionalProp(desired, "focusable", "a boolean");
+      }
+      source->setFocusable(focusable != nullptr && *focusable && !slot.callbackName.empty());
+      if (const auto* right = callbackProp(desired, "onRightClick")) {
+        if (*right != slot.rightCallbackName) {
+          slot.rightCallbackName = *right;
+          source->setOnRightClick([this, name = *right] {
+            if (m_sink) {
+              m_sink(ControlCallback{name});
+            }
+          });
+        }
+      } else if (!slot.rightCallbackName.empty()) {
+        slot.rightCallbackName.clear();
+        source->setOnRightClick(nullptr);
+      }
+      if (const auto* hover = callbackProp(desired, "onHover")) {
+        if (*hover != slot.hoverCallbackName) {
+          releaseHover(node);
+          slot.hoverCallbackName = *hover;
+          source->setOnHover([this, name = *hover, key = desired.key, node](bool entered) {
+            if (entered) {
+              openHover(name, key, node);
+            } else {
+              releaseHover(node);
+            }
+          });
+        }
+      } else if (!slot.hoverCallbackName.empty()) {
+        releaseHover(node);
+        slot.hoverCallbackName.clear();
+        source->setOnHover(nullptr);
       }
     } else if (desired.type == "drop_zone") {
       auto* zone = static_cast<DropZone*>(node);

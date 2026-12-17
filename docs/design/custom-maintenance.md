@@ -4,9 +4,26 @@
 
 - **Layer keyboard capture:** `src/shell/plugin_layer/plugin_layer_keyboard.cpp` owns chord matching, repeats and releases. Register the file in `meson.build`. Keep held keys per `PluginLayer`, never global. `src/scripting/plugin_layer_config.{h,cpp}` parses `capture_keys`. `plugin_layer.cpp` offers events to capture before normal dispatch and clears held keys on keyboard disable, reload and teardown. `src/app/application_ui.cpp` forwards focus loss through `plugin_layer_host.cpp` to the affected surface. Preserve ordinary typing, composition, undeclared keys and panel Escape behavior.
 - **Layer drag and drop:** `src/shell/plugin_layer/plugin_layer.cpp` enables `ui.dragSource` and `ui.dropZone` on each surface’s reconciler. Its scene root hosts the preview outside the content Flex. `lib/ui/drag_drop_controller.cpp` owns hit testing, highlighting and lifecycle order. The reconciler wires optional `ui.dragSource` handlers: `onDragStart(payload)` at threshold, then `onDrop(payload, value)` only for accepted drops, then `onDragEnd(payload)` on release or live cancellation. Keep the keyed source and its ancestors mounted when revealing zones. Use a named end handler when a render can remove the source (closures belong to their render). Cancel silently before script replacement, cancel normally on click-through and detach before scene destruction. No cross-surface or system drag and drop.
+- **Whole-card input:** `lib/ui/controls/drag_source.cpp` owns the hit area. `src/scripting/ui/ui_tree_reconciler.cpp` wires optional `onRightClick()`, `onHover(state, key)` (state is `"true"` or `"false"`) and `focusable = true` with `onClick()`. Use a named hover handler and a stable key across renders. Keep card content non-interactive to avoid extra tab stops. Close hover before drag start and restore it only after the dispatcher hit-tests again. Ordinary grips stay left-only and outside the tab order.
 - **Deployment:** `justfile` imports `custom.just`. Keep the custom cache and `/opt/noctalia-custom` prefix separate from upstream recipes. See [DEPLOY.md](../../DEPLOY.md) for usage.
 
 For future layer interactions, reuse the upstream reconciler and keep transient state local to the surface. Follow the panel's setup and teardown order rather than copying its implementation. A new switcher view should reuse candidate selection and focus handling; keep its layout separate from existing styles.
+
+## Per-output layer input
+
+`output` controls where surfaces exist. The runtime-only `interactiveOutput` selector limits which of those surfaces can use the entry’s configured keyboard and pointer permissions. For persistent views, declare `output = "all"` and configure before showing the layer:
+
+```luau
+if noctalia.layer.supportsInteractiveOutput then
+    noctalia.layer.configure("launcher", { interactiveOutput = connector or "" })
+    noctalia.layer.show("launcher")
+end
+```
+
+- Use a connector name, `""` to disable input everywhere, or `"all"` to restore entry-wide behavior (default). Omitting the key on later calls retains the selector. A disconnected target does not redirect input. Changing only this key preserves instances; hiding still destroys them.
+- `src/scripting/luau_host.cpp` exposes the flag and parses the selector. `src/scripting/plugin_layer_config.{h,cpp}` derives each instance’s effective settings without changing entry defaults. `src/shell/plugin_layer/plugin_layer_host.cpp` masks input before mapping, including hotplug, and disables the previous owner before enabling the next. `plugin_layer.cpp` releases keys, cancels drags and rejects queued input after handoff.
+- Keyboard eligibility does not guarantee focus. The dashboard also needs Umbriel’s opt-in `focus_on_enable` rule. Retain the previous path on unsupported hosts or compositors and switch clients back to it before removing either feature.
+- Regression checks: `plugin_manifest` covers masking, switching, empty and reset. In an isolated session, verify typing on both outputs without remounts, held-key release, click-through, removal/reconnection, drag cancellation and unselected mode. 2026-12-16: debug build and four targeted suites passed. Virtual outputs verified transfers, held Down, Escape, terminal input, third-output hotplug and pointer routing before and after disconnect. Active drag during handoff and physical monitors were not tested.
 
 ## Sync checklist
 
@@ -28,5 +45,6 @@ Review changes to shared hooks and their callers even without textual conflicts.
 - **Layer changes:** run `just build` and `meson test -C build-debug --print-errorlogs plugin_manifest`. Test a focused layer with declared arrows and Escape: hold, release, type in a field, then change focus while holding a key. Verify no stuck repeats after hide/show, reload or output removal. Check a layer without capture and a panel with Escape dismissal.
 - **Layer drag and drop:** run `meson test -C build-debug --print-errorlogs ui_tree_reconciler`. Check click versus drag, preview and highlighting, dynamic targets, repeated drops, misses and source removal. Expect exactly one end per live drag and no drop on a miss, reload or hide. Verify that disabling or reloading mid-drag does not notify a replacement script. Confirm normal input still works.
   - 2026-12-16: Debug build, `plugin_manifest`, `ui_tree_reconciler`, `input_area` and `input_dispatcher` passed. The isolated layer probe verified click, Down, dynamic target highlighting, preview, two ordered drops, miss, source removal, reload and disable. Panel/bar behavior was checked through shared tests only. Full keyboard/focus checks were not repeated.
+  - 2026-12-16 whole cards: `just build`, `plugin_manifest`, `ui_tree_reconciler`, `input_area` and `input_dispatcher` passed. The isolated `temp/layer-dnd/run.sh` probe verified left/right clicks, Tab focus outline, Enter/Space, captured Down, hover leave before drag, preview, highlighting, repeated ordered drops, miss, removal, reload and disable. Shared tests covered forward/reverse focus traversal, hover restoration, cancellation, callback removal, legacy grips and bar-style drags. Interactive panel/bar, full keyboard capture, click-through and multi-output checks not repeated.
 - **Recipe changes:** run `just --list` and `just --dry-run custom-install custom-run custom-uninstall`. Confirm the default recipe and custom prefix. Test actual install, incremental update and removal only in an isolated environment or with approval.
 - **After a sync:** run `just test` and the affected feature checks. Report build, automated test and interactive results separately.

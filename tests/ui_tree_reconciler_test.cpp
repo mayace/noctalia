@@ -1,9 +1,11 @@
+#include "core/input/keybind_matcher.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "render/backend/render_backend.h"
 #include "render/core/renderer.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/glyph_node.h"
 #include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
 #include "render/scene/rect_node.h"
 #include "render/scene/ring_node.h"
 #include "scripting/ui/ui_tree.h"
@@ -43,6 +45,7 @@
 #include <utility>
 #include <vector>
 #include <wayland-client-protocol.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 // Satisfies the AsyncTextureCache link dependency pulled in by the Image
 // control; never invoked, since this test exercises no GPU path.
@@ -1671,6 +1674,105 @@ int main() {
       area->dispatchPress(rejectedX, rejectedY, BTN_LEFT, false);
       TEST_CHECK(callbacks.empty());
       TEST_CHECK(controller->state() == DragDropController::State::Idle && !source->dragging());
+    }
+  }
+
+  // Whole-card input shares one tab stop and restores hover only after a fresh hit test.
+  {
+    std::vector<std::string> events;
+    ui::UiTreeReconciler reconciler;
+    reconciler.setDragDropEnabled(true);
+    reconciler.setCallbackSink([&](const ui::UiTreeReconciler::ControlCallback& event) {
+      events.push_back(event.fn + ":" + event.arg1 + ":" + event.arg2);
+    });
+    Flex host;
+    auto tree = makeNode("row");
+    tree.children = {makeDragSource("card"), makeDragSource("grip"), makeDragSource("next")};
+    auto& props = tree.children.front().props;
+    props.emplace("onClick", std::string("click"));
+    props.emplace("onRightClick", std::string("right"));
+    props.emplace("onHover", std::string("hover"));
+    props.emplace("focusable", true);
+    tree.children.back().props.emplace("onClick", std::string("next"));
+    tree.children.back().props.emplace("focusable", true);
+    reconciler.reconcile(host, tree, renderer);
+    auto& children = host.children().front()->children();
+    auto* source = dynamic_cast<DragSource*>(children.front().get());
+    TEST_CHECK(source != nullptr);
+    if (source != nullptr) {
+      layoutDragTree(host, source, renderer);
+      InputDispatcher dispatcher;
+      dispatcher.setSceneRoot(&host);
+      auto* area = source->inputArea();
+      auto* next = static_cast<DragSource*>(children.back().get())->inputArea();
+      TEST_CHECK(dispatcher.cycleTabFocus(false) && dispatcher.focusedArea() == area);
+      TEST_CHECK(dispatcher.cycleTabFocus(false) && dispatcher.focusedArea() == next);
+      TEST_CHECK(dispatcher.cycleTabFocus(true) && dispatcher.focusedArea() == area);
+      KeybindMatcher::setMatcher(KeybindAction::Validate, [](std::uint32_t sym, std::uint32_t mods) {
+        return !mods && (sym == XKB_KEY_Return || sym == XKB_KEY_space);
+      });
+      dispatcher.keyEvent(XKB_KEY_Return, 0, 0, true);
+      dispatcher.keyEvent(XKB_KEY_space, 0, 0, true);
+      TEST_CHECK((events == std::vector<std::string>{"click::", "click::"}));
+      events.clear();
+      float x = 0, y = 0;
+      Node::mapToScene(area, 2, 2, x, y);
+      dispatcher.pointerEnter(x, y, 1);
+      const auto button = [&](unsigned code, bool down, float dx = 0) {
+        dispatcher.pointerButton(x + dx, y, code, down, 1, 1, false);
+      };
+      button(BTN_RIGHT, true);
+      dispatcher.pointerMotion(x + 15, y, 1);
+      TEST_CHECK(source->controller()->state() == DragDropController::State::Idle);
+      button(BTN_RIGHT, false);
+      button(BTN_RIGHT, true);
+      button(BTN_RIGHT, false, 120);
+      dispatcher.pointerMotion(x, y, 1);
+      TEST_CHECK(
+          (events == std::vector<std::string>{"hover:true:card", "right::", "hover:false:card", "hover:true:card"})
+      );
+      events.clear();
+      button(BTN_LEFT, true);
+      dispatcher.pointerMotion(x + 1, y, 1);
+      button(BTN_LEFT, false);
+      TEST_CHECK(events == std::vector<std::string>{"click::"});
+      events.clear();
+      button(BTN_LEFT, true);
+      dispatcher.pointerMotion(x + 15, y, 1);
+      TEST_CHECK(source->dragging() && events == std::vector<std::string>{"hover:false:card"});
+      button(BTN_LEFT, false);
+      TEST_CHECK((events == std::vector<std::string>{"hover:false:card", "hover:true:card"}));
+      events.clear();
+      button(BTN_LEFT, true);
+      dispatcher.pointerMotion(x + 120, y, 1);
+      reconciler.cancelDragDrop();
+      button(BTN_LEFT, false, 120);
+      TEST_CHECK(events == std::vector<std::string>{"hover:false:card"});
+      events.clear();
+      dispatcher.pointerMotion(x, y, 1);
+      props.emplace("enabled", false);
+      reconciler.reconcile(host, tree, renderer);
+      TEST_CHECK((events == std::vector<std::string>{"hover:true:card", "hover:false:card"}));
+      events.clear();
+      props.erase("enabled");
+      props.erase("onClick");
+      props.erase("onRightClick");
+      props.erase("onHover");
+      reconciler.reconcile(host, tree, renderer);
+      TEST_CHECK(children.front().get() == source && !area->acceptsButton(BTN_RIGHT));
+      TEST_CHECK(!area->focusable() && !area->tabStop());
+      area->dispatchKey(XKB_KEY_Return, 0, 0, true);
+      area->dispatchEnter(2, 2);
+      area->dispatchPress(2, 2, BTN_LEFT, true);
+      area->dispatchPress(2, 2, BTN_LEFT, false);
+      TEST_CHECK(events.empty());
+      KeybindMatcher::setMatcher(KeybindAction::Validate, {});
+      props.emplace("onHover", std::string("hover"));
+      reconciler.reconcile(host, tree, renderer);
+      area->dispatchEnter(2, 2);
+      tree.children.clear();
+      reconciler.reconcile(host, tree, renderer);
+      TEST_CHECK((events == std::vector<std::string>{"hover:true:card", "hover:false:card"}));
     }
   }
 

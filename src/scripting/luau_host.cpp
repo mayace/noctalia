@@ -2309,6 +2309,7 @@ namespace {
     return {value, len};
   }
 
+  // Validate runtime layer changes before dispatching them to the main thread.
   scripting::PluginLayerConfigPatch readLayerPatch(lua_State* L, int table) {
     scripting::PluginLayerConfigPatch patch;
     lua_pushnil(L);
@@ -2381,6 +2382,8 @@ namespace {
           luaL_error(L, "noctalia.layer.configure: output must not be empty");
         }
         patch.output = std::string(output);
+      } else if (key == "interactiveOutput") {
+        patch.interactiveOutput = std::string(checkLayerString(L, value, "interactiveOutput"));
       } else {
         luaL_error(L, "noctalia.layer.configure: unknown property '%s'", std::string(key).c_str());
       }
@@ -2580,6 +2583,7 @@ namespace {
       {nullptr, nullptr},
   };
 
+  // Expose the scripting libraries and runtime feature flags to plugins.
   void registerNoctaliaLib(lua_State* L) {
     luaL_register(L, "noctalia", kNoctaliaBaseLib);
     // noctalia.state = { set, get, watch }
@@ -2610,9 +2614,11 @@ namespace {
     lua_createtable(L, 0, 0);
     luaL_register(L, nullptr, kNoctaliaNightLightLib);
     lua_setfield(L, -2, "nightlight");
-    // noctalia.layer = { show, hide, configure }
+    // Plugins can detect the optional selector without sending an unknown property to a stock host.
     lua_createtable(L, 0, 0);
     luaL_register(L, nullptr, kNoctaliaLayerLib);
+    lua_pushboolean(L, true);
+    lua_setfield(L, -2, "supportsInteractiveOutput");
     lua_setfield(L, -2, "layer");
     // noctalia.umbriel = { action }
     lua_createtable(L, 0, 0);

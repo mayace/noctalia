@@ -52,6 +52,11 @@ namespace scripting {
     bool clickThrough = false;
     // "all", "focused" (resolved when shown), or an output connector name.
     std::string output = "all";
+    // Runtime only: "all" preserves entry-wide input, empty disables input, otherwise match one connector.
+    std::string interactiveOutput = "all";
+
+    // Derive input permissions for a live connector without changing the entry's surface targets.
+    PluginLayerConfig forOutput(std::string_view connector) const;
 
     // Manifest only: keep the original spelling for onKey callbacks.
     std::vector<std::pair<std::string, KeyChord>> captureKeys;
@@ -77,6 +82,7 @@ namespace scripting {
     std::optional<PluginLayerKeyboard> keyboard;
     std::optional<bool> clickThrough;
     std::optional<std::string> output;
+    std::optional<std::string> interactiveOutput;
   };
 
   enum class PluginLayerCommand : std::uint8_t {

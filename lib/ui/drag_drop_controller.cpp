@@ -132,6 +132,10 @@ void DragDropController::motion(DragSource& source, float localX, float localY) 
     }
     m_state = State::Dragging;
     source.setDragging(true);
+    // Closing a card's hover preview can synchronously remove the source.
+    if (m_source != &source || m_state != State::Dragging) {
+      return;
+    }
     createPreview(sceneX, sceneY);
   }
   updatePreview(sceneX, sceneY);
