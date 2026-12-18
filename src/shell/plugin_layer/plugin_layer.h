@@ -127,6 +127,8 @@ private:
   // Declared before the scene: ~Node() calls cancelForOwner() on the manager, so the scene must die first.
   AnimationManager m_animations;
   InputDispatcher m_inputDispatcher;
+  // Per-surface detent accumulation for scripts that opt into unhandled wheel input.
+  std::unique_ptr<InputArea> m_scrollFallback;
   std::unique_ptr<LayerSurface> m_surface;
   std::unique_ptr<Node> m_sceneRoot;
   Flex* m_flex = nullptr;

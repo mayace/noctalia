@@ -8,6 +8,7 @@
 #include "notification/notifications.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
+#include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "scripting/plugin_runtime_context.h"
 #include "shell/tooltip/tooltip_manager.h"
@@ -23,6 +24,7 @@
 #include <fstream>
 #include <sstream>
 #include <utility>
+#include <wayland-client-protocol.h>
 
 namespace {
 
@@ -202,6 +204,7 @@ void PluginLayer::applyConfig(const scripting::PluginLayerConfig& config) {
     releaseCapturedKeys();
   }
   if (config.clickThrough && !m_config.clickThrough) {
+    m_scrollFallback.reset();
     m_reconciler.cancelDragDrop();
     if (config.interactiveOutput != "all" && m_pointerInside) {
       m_pointerInside = false;
@@ -373,6 +376,7 @@ void PluginLayer::onPointerEvent(const PointerEvent& event) {
     m_inputDispatcher.pointerEnter(x, y, event.serial);
     break;
   case PointerEvent::Type::Leave:
+    m_scrollFallback.reset();
     m_pointerInside = false;
     m_inputDispatcher.pointerLeave();
     break;
@@ -382,11 +386,35 @@ void PluginLayer::onPointerEvent(const PointerEvent& event) {
   case PointerEvent::Type::Button:
     m_inputDispatcher.pointerButton(x, y, event.button, event.pressed, event.serial, event.time, event.touch);
     break;
-  case PointerEvent::Type::Axis:
-    m_inputDispatcher.pointerAxis(
+  case PointerEvent::Type::Axis: {
+    const bool consumed = m_inputDispatcher.pointerAxis(
         x, y, event.axis, event.axisSource, event.axisValue, event.axisDiscrete, event.axisValue120, event.axisLines
     );
+    // Give controls first refusal. Opted-in layers get the same whole steps as bar widgets.
+    if (consumed || m_config.clickThrough || !m_pointerInside || !m_runtime || !m_runtime->hasOnScroll()) {
+      m_scrollFallback.reset();
+      break;
+    }
+    if (!m_scrollFallback) {
+      m_scrollFallback = std::make_unique<InputArea>();
+      m_scrollFallback->setOnAxisHandler([this](const InputArea::PointerData& data) {
+        const float steps = data.scrollSteps();
+        if (steps != 0.0F) {
+          const char* axis = data.axis == WL_POINTER_AXIS_VERTICAL_SCROLL ? "vertical" : "horizontal";
+          (void)m_runtime->enqueueCallArgs(
+              "onScroll", {std::string(axis), static_cast<double>(steps), data.scrollStepStartsGesture()},
+              makeScriptSnapshot()
+          );
+        }
+        return true;
+      });
+    }
+    m_scrollFallback->dispatchAxis(
+        x, y, event.axis, event.axisSource, event.axisValue, event.axisDiscrete, event.axisValue120, event.axisLines,
+        event.axisGestureSerial
+    );
     break;
+  }
   }
   syncAfterInput();
 }
@@ -448,6 +476,7 @@ void PluginLayer::startScript() {
   startUpdateTimer();
 }
 
+// Reset input and runtime opt-ins before replacing the layer script.
 void PluginLayer::reloadScript() {
   std::string source = readFile(m_sourcePath);
   auto name = m_sourcePath.filename().string();
@@ -457,6 +486,7 @@ void PluginLayer::reloadScript() {
     return;
   }
   releaseCapturedKeys();
+  m_scrollFallback.reset();
   // Reload invalidates the old script's callback queue.
   m_reconciler.cancelDragDrop(/*notifyEnd=*/false);
   // Tick opt-ins and interval reset to defaults; the reloaded script re-declares them.
