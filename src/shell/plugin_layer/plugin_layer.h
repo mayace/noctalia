@@ -21,6 +21,7 @@
 class ClipboardService;
 class CompositorPlatform;
 class ConfigService;
+class ContextMenuPopup;
 class FileWatcher;
 class Flex;
 class HttpClient;
@@ -62,6 +63,7 @@ public:
   wl_output* output() const noexcept { return m_output; }
   bool ownsSurface(wl_surface* surface) const noexcept;
   bool pointerInside() const noexcept { return m_pointerInside; }
+  bool dispatchMenuPointer(const PointerEvent& event);
   void onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   // End held chords when keyboard focus or the script instance goes away.
@@ -76,6 +78,8 @@ public:
   dispatchIpc(std::string_view event, std::string_view payload, const scripting::ScriptSnapshot& snapshot) override;
 
 private:
+  void invalidateMenu();
+  void openContextMenu(const scripting::ScriptContextMenuRequest& request);
   void buildScene();
   void prepareFrame(bool needsUpdate, bool needsLayout);
   void layoutScene(Renderer& renderer);
@@ -130,6 +134,8 @@ private:
   // Per-surface detent accumulation for scripts that opt into unhandled wheel input.
   std::unique_ptr<InputArea> m_scrollFallback;
   std::unique_ptr<LayerSurface> m_surface;
+  std::unique_ptr<ContextMenuPopup> m_menu;
+  std::uint64_t m_menuGeneration = 0;
   std::unique_ptr<Node> m_sceneRoot;
   Flex* m_flex = nullptr;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);

@@ -13,6 +13,7 @@
 #include "scripting/plugin_runtime_context.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "ui/builders.h"
+#include "ui/controls/context_menu_popup.h"
 #include "ui/controls/flex.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
@@ -113,6 +114,7 @@ PluginLayer::~PluginLayer() {
   releaseCapturedKeys();
   scripting::PluginIpcRouter::instance().unregisterEndpoint(this);
   *m_alive = false;
+  invalidateMenu();
   // Teardown must not enqueue drag or hover events into a stopped runtime.
   m_reconciler.setCallbackSink({});
   m_scriptWatcher.stop();
@@ -203,6 +205,9 @@ void PluginLayer::applyConfig(const scripting::PluginLayerConfig& config) {
   if (config.keyboard == scripting::PluginLayerKeyboard::None) {
     releaseCapturedKeys();
   }
+  if (config.keyboard != m_config.keyboard || config.clickThrough != m_config.clickThrough) {
+    invalidateMenu();
+  }
   if (config.clickThrough && !m_config.clickThrough) {
     m_scrollFallback.reset();
     m_reconciler.cancelDragDrop();
@@ -271,8 +276,18 @@ void PluginLayer::buildScene() {
   m_treeDirty = m_tree.has_value();
   m_reconciler.setCallbackSink([this](const ui::UiTreeReconciler::ControlCallback& callback) {
     if (m_runtime != nullptr) {
+      auto snapshot = makeScriptSnapshot();
+      if (const auto& pointer = callback.pointerContext; pointer && !m_config.clickThrough) {
+        snapshot.pointerContext = scripting::ScriptPointerContext{
+            .x = pointer->x,
+            .y = pointer->y,
+            .serial = pointer->serial,
+            .time = pointer->time,
+            .surfaceGeneration = ++m_menuGeneration,
+        };
+      }
       (void)m_runtime->enqueueCallStrings(
-          callback.fn, callback.arg1, callback.arg2, makeScriptSnapshot(), callback.coalesce, callback.coalesceKey
+          callback.fn, callback.arg1, callback.arg2, std::move(snapshot), callback.coalesce, callback.coalesceKey
       );
     }
   });
@@ -487,6 +502,7 @@ void PluginLayer::reloadScript() {
   }
   releaseCapturedKeys();
   m_scrollFallback.reset();
+  invalidateMenu();
   // Reload invalidates the old script's callback queue.
   m_reconciler.cancelDragDrop(/*notifyEnd=*/false);
   // Tick opt-ins and interval reset to defaults; the reloaded script re-declares them.
@@ -508,18 +524,23 @@ void PluginLayer::startUpdateTimer() {
   });
 }
 
+// Apply UI updates and direct pointer requests from this layer's runtime.
 void PluginLayer::handleScriptResult(const scripting::ScriptResult& result) {
   if (result.hasOnIpcKnown) {
     m_hasOnIpc = result.hasOnIpc;
     m_hasOnIpcKnown = true;
   }
   if (result.unhealthy) {
+    invalidateMenu();
     m_reconciler.cancelDragDrop(/*notifyEnd=*/false);
     m_updateTimer.stop();
     m_needsFrameTick = false;
     kLog.warn("layer '{}' disabled after repeated script failures", m_entryId);
   }
 
+  if (result.ok && result.contextMenuRequest) {
+    openContextMenu(*result.contextMenuRequest);
+  }
   const auto& patch = result.patch;
   if (patch.needsFrameTick.has_value()) {
     const bool was = m_needsFrameTick;

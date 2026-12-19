@@ -126,7 +126,15 @@ void PluginLayerHost::onConfigReload() {
   }
 }
 
+// Give child popups first refusal before dispatching to the parent layer.
 bool PluginLayerHost::onPointerEvent(const PointerEvent& event) {
+  for (auto& entry : m_entries) {
+    for (auto& candidate : entry->instances) {
+      if (candidate->dispatchMenuPointer(event)) {
+        return true;
+      }
+    }
+  }
   PluginLayer* instance = findInstance(event.surface);
   if (instance == nullptr && event.surface == nullptr) {
     // Motion and axis events carry no surface on some compositors; route to the entered layer.

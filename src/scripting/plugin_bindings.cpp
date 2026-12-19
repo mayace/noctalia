@@ -738,8 +738,10 @@ namespace {
 
   // layer.*: declarative UI tree for a [[layer]] entry. One runtime runs per output, and
   // outputName() names the output this instance draws on.
+  int luau_panel_openContextMenu(lua_State* L);
   const luaL_Reg kLayerLib[] = {
       {"render", luau_ui_render},
+      {"openContextMenu", luau_panel_openContextMenu},
       {"setNeedsFrameTick", luau_ui_setNeedsFrameTick},
       {"outputName", luau_outputName},
       {nullptr, nullptr},

@@ -378,8 +378,23 @@ order = ["a", "b"]
   ));
   TEST_CHECK(!context.contextMenuRequest.has_value());
 
+  const char* layerMenu =
+      "return layer.openContextMenu({items={{id='focus', label='Focus'}}, onActivate='selectWindow', context='42'})";
+  TEST_CHECK(runLuau(
+      state, "=layer-menu-no-pointer",
+      "assert(not layer.openContextMenu({items={{id='x', label='X'}}, onActivate='pick'}))"
+  ));
+  TEST_CHECK(!context.contextMenuRequest);
   scripting::ScriptSnapshot pointerSnapshot;
   pointerSnapshot.pointerContext = scripting::ScriptPointerContext{.x = 42.5F, .y = 17.0F, .serial = 99, .time = 123};
+  context.beginCall(pointerSnapshot);
+  TEST_CHECK(runLuau(state, "=layer-menu", layerMenu));
+  TEST_CHECK(
+      context.contextMenuRequest
+      && context.contextMenuRequest->pointer.serial == 99
+      && context.contextMenuRequest->onActivate == "selectWindow"
+      && context.contextMenuRequest->items.front().id == "focus"
+  );
   context.beginCall(pointerSnapshot);
   TEST_CHECK(runLuau(
       state, "=context-menu-valid",

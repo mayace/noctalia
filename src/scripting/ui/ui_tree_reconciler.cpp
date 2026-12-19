@@ -1735,9 +1735,11 @@ namespace ui {
       if (const auto* right = callbackProp(desired, "onRightClick")) {
         if (*right != slot.rightCallbackName) {
           slot.rightCallbackName = *right;
-          source->setOnRightClick([this, name = *right] {
+          source->setOnRightClick([this, name = *right](float x, float y, std::uint32_t serial, std::uint32_t time) {
             if (m_sink) {
-              m_sink(ControlCallback{name});
+              ControlCallback callback{name};
+              callback.pointerContext = ControlCallback::PointerContext{x, y, serial, time};
+              m_sink(callback);
             }
           });
         }

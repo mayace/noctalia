@@ -1679,10 +1679,16 @@ int main() {
 
   // Whole-card input shares one tab stop and restores hover only after a fresh hit test.
   {
+    std::optional<ui::UiTreeReconciler::ControlCallback::PointerContext> pointer;
     std::vector<std::string> events;
     ui::UiTreeReconciler reconciler;
     reconciler.setDragDropEnabled(true);
     reconciler.setCallbackSink([&](const ui::UiTreeReconciler::ControlCallback& event) {
+      if (event.fn == "right") {
+        pointer = event.pointerContext;
+      } else {
+        TEST_CHECK(!event.pointerContext);
+      }
       events.push_back(event.fn + ":" + event.arg1 + ":" + event.arg2);
     });
     Flex host;
@@ -1721,10 +1727,12 @@ int main() {
       const auto button = [&](unsigned code, bool down, float dx = 0) {
         dispatcher.pointerButton(x + dx, y, code, down, 1, 1, false);
       };
-      button(BTN_RIGHT, true);
+      // A native popup needs the original press serial and anchor, not the release.
+      dispatcher.pointerButton(x, y, BTN_RIGHT, true, 77, 91, false);
       dispatcher.pointerMotion(x + 15, y, 1);
       TEST_CHECK(source->controller()->state() == DragDropController::State::Idle);
-      button(BTN_RIGHT, false);
+      button(BTN_RIGHT, false, 2);
+      TEST_CHECK(pointer && pointer->x == x && pointer->y == y && pointer->serial == 77 && pointer->time == 91);
       button(BTN_RIGHT, true);
       button(BTN_RIGHT, false, 120);
       dispatcher.pointerMotion(x, y, 1);

@@ -33,7 +33,7 @@ DragSource::DragSource(DragDropController* controller) : m_controller(controller
     if (data.button == BTN_RIGHT && data.pressed && m_onRightClick && !m_dragging) {
       m_inputArea->setOnClick([this](const InputArea::PointerData& click) {
         if (click.button == BTN_RIGHT && m_enabled && m_onRightClick) {
-          m_onRightClick();
+          m_onRightClick(click.sceneX, click.sceneY, click.serial, click.time);
         }
       });
     }
@@ -206,7 +206,8 @@ void DragSource::fireClick() {
 }
 
 // Leave right clicks available to ancestors unless the card handles them.
-void DragSource::setOnRightClick(std::function<void()> handler) {
+// Accept secondary clicks only while a card has a handler.
+void DragSource::setOnRightClick(RightClick handler) {
   m_onRightClick = std::move(handler);
   m_inputArea->setAcceptedButtons(
       m_onRightClick ? InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}) : InputArea::buttonMask(BTN_LEFT)

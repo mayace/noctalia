@@ -35,7 +35,9 @@ public:
   void setOnClick(std::function<void()> handler);
   void fireClick();
   // Only opt in to secondary clicks and keyboard navigation for interactive cards.
-  void setOnRightClick(std::function<void()> handler);
+  // Pass scene coordinates and the input serial directly to native popup requests.
+  using RightClick = std::function<void(float x, float y, std::uint32_t serial, std::uint32_t time)>;
+  void setOnRightClick(RightClick handler);
   void setOnHover(std::function<void(bool)> handler);
   void setFocusable(bool focusable);
   // Optional script handler names; empty names opt out of lifecycle events.
@@ -76,7 +78,7 @@ private:
   std::string m_onDragStart;
   std::string m_onDragEnd;
   std::function<void()> m_onClick;
-  std::function<void()> m_onRightClick;
+  RightClick m_onRightClick;
   std::function<void(bool)> m_onHover;
   Box* m_focusRing = nullptr;
   float m_sourceOpacity = 1.0F;
