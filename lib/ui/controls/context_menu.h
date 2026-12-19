@@ -17,6 +17,12 @@ enum class ContextSubmenuDirection : std::uint8_t {
   Left,
 };
 
+// A compact trailing label for an action, independent of row highlight colors.
+struct ContextMenuBadge {
+  std::string text;
+  Color fill;
+};
+
 struct ContextMenuControlEntry {
   std::int32_t id = 0;
   std::string label;
@@ -38,6 +44,8 @@ struct ContextMenuControlEntry {
   TextEllipsize ellipsize = TextEllipsize::End;
   // Literal display text, measured separately from the label. No shortcut is bound by the control.
   std::optional<std::string> shortcut = std::nullopt;
+  // Shares the shortcut slot. An explicit shortcut takes precedence.
+  std::optional<ContextMenuBadge> badge = std::nullopt;
   bool destructive = false;
 
   bool hasToggle() const noexcept { return checkmark || radio; }

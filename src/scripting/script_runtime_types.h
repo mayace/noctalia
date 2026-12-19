@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "render/core/color.h"
 #include "scripting/plugin_layer_config.h"
 #include "scripting/script_arg.h"
 #include "scripting/ui/ui_tree.h"
@@ -41,8 +42,15 @@ namespace scripting {
     Header,
   };
 
+  // Validated layer action badge, copied across the script/runtime boundary.
+  struct ScriptContextMenuBadge {
+    std::string text;
+    Color fill;
+  };
+
   struct ScriptContextMenuItem {
     ScriptContextMenuItemKind kind = ScriptContextMenuItemKind::Action;
+    std::optional<ScriptContextMenuBadge> badge = std::nullopt;
     std::string id;
     std::string label;
     bool enabled = true;

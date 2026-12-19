@@ -379,7 +379,8 @@ order = ["a", "b"]
   TEST_CHECK(!context.contextMenuRequest.has_value());
 
   const char* layerMenu =
-      "return layer.openContextMenu({items={{id='focus', label='Focus'}}, onActivate='selectWindow', context='42'})";
+      "return layer.openContextMenu({items={{id='focus', label='Focus', badge={text='DP1', fill='#2159A5'}}},"
+      " onActivate='selectWindow', context='42'})";
   TEST_CHECK(runLuau(
       state, "=layer-menu-no-pointer",
       "assert(not layer.openContextMenu({items={{id='x', label='X'}}, onActivate='pick'}))"
@@ -394,7 +395,16 @@ order = ["a", "b"]
       && context.contextMenuRequest->pointer.serial == 99
       && context.contextMenuRequest->onActivate == "selectWindow"
       && context.contextMenuRequest->items.front().id == "focus"
+      && context.contextMenuRequest->items.front().badge
+      && context.contextMenuRequest->items.front().badge->text == "DP1"
+      && context.contextMenuRequest->items.front().badge->fill == hex("#2159A5")
   );
+  context.beginCall(pointerSnapshot);
+  TEST_CHECK(!runLuau(
+      state, "=bad-layer-badge",
+      "layer.openContextMenu({items={{id='x', label='X', badge={text='DP1', fill='#gg0000'}}}, onActivate='pick'})"
+  ));
+  TEST_CHECK(!context.contextMenuRequest);
   context.beginCall(pointerSnapshot);
   TEST_CHECK(runLuau(
       state, "=context-menu-valid",

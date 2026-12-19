@@ -738,10 +738,10 @@ namespace {
 
   // layer.*: declarative UI tree for a [[layer]] entry. One runtime runs per output, and
   // outputName() names the output this instance draws on.
-  int luau_panel_openContextMenu(lua_State* L);
+  int luau_layer_openContextMenu(lua_State* L);
   const luaL_Reg kLayerLib[] = {
       {"render", luau_ui_render},
-      {"openContextMenu", luau_panel_openContextMenu},
+      {"openContextMenu", luau_layer_openContextMenu},
       {"setNeedsFrameTick", luau_ui_setNeedsFrameTick},
       {"outputName", luau_outputName},
       {nullptr, nullptr},
@@ -785,7 +785,29 @@ namespace {
     return out;
   }
 
-  int luau_panel_openContextMenu(lua_State* L) {
+  // Accept only short plain labels and opaque RGB colors on layer action rows.
+  std::optional<scripting::ScriptContextMenuBadge> readLayerBadge(lua_State* L, int itemIndex, int i) {
+    lua_getfield(L, itemIndex, "badge");
+    if (lua_isnil(L, -1)) {
+      lua_pop(L, 1);
+      return std::nullopt;
+    }
+    if (!lua_istable(L, -1)) {
+      luaL_error(L, "layer.openContextMenu: items[%d].badge must be a table", i);
+    }
+    const int badge = lua_gettop(L);
+    auto text = requiredExactStringField(L, badge, "text", 32, std::format("items[{}].badge.text", i));
+    const auto fill = requiredExactStringField(L, badge, "fill", 7, std::format("items[{}].badge.fill", i));
+    Color color;
+    if (fill.size() != 7 || fill.front() != '#' || !tryParseHexColor(fill, color)) {
+      luaL_error(L, "layer.openContextMenu: items[%d].badge.fill must be #RRGGBB", i);
+    }
+    lua_pop(L, 1);
+    return scripting::ScriptContextMenuBadge{std::move(text), color};
+  }
+
+  // Both hosts share validation; only layer menus opt into the badge extension.
+  int openScriptContextMenu(lua_State* L, bool allowBadges) {
     luaL_checktype(L, 1, LUA_TTABLE);
 
     scripting::ScriptContextMenuRequest request;
@@ -883,6 +905,9 @@ namespace {
           item.enabled = lua_toboolean(L, -1) != 0;
         }
         lua_pop(L, 1);
+        if (allowBadges) {
+          item.badge = readLayerBadge(L, itemIndex, i);
+        }
         hasActionableItem = hasActionableItem || item.enabled;
       } else if (item.kind == scripting::ScriptContextMenuItemKind::Header) {
         item.label = requiredExactStringField(
@@ -910,6 +935,9 @@ namespace {
     lua_pushboolean(L, 1);
     return 1;
   }
+
+  int luau_layer_openContextMenu(lua_State* L) { return openScriptContextMenu(L, true); }
+  int luau_panel_openContextMenu(lua_State* L) { return openScriptContextMenu(L, false); }
 
   const luaL_Reg kPanelLib[] = {
       {"render", luau_ui_render},

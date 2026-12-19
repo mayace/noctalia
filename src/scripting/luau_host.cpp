@@ -2619,6 +2619,9 @@ namespace {
     luaL_register(L, nullptr, kNoctaliaLayerLib);
     lua_pushboolean(L, true);
     lua_setfield(L, -2, "supportsInteractiveOutput");
+    // Older menu hosts ignore badges, so plugins need a text-only fallback.
+    lua_pushboolean(L, 1);
+    lua_setfield(L, -2, "supportsContextMenuBadges");
     lua_setfield(L, -2, "layer");
     // noctalia.umbriel = { action }
     lua_createtable(L, 0, 0);

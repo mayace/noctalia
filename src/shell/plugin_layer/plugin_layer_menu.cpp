@@ -63,6 +63,9 @@ void PluginLayer::openContextMenu(const scripting::ScriptContextMenuRequest& req
             .header = item.kind == Kind::Header,
         }
     );
+    if (item.badge) {
+      entries.back().badge = ContextMenuBadge{item.badge->text, item.badge->fill};
+    }
     if (item.kind == Kind::Action) {
       ids.push_back(item.id);
     }

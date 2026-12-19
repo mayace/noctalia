@@ -62,8 +62,47 @@ namespace {
     return entry.hasSubmenu ? (14.0F + (hasShortcut(entry) ? Style::spaceSm : 0.0F)) * scale : 0.0F;
   }
 
-  float shortcutWidth(Renderer& renderer, const ContextMenuControlEntry& entry, float fontSize) {
-    return hasShortcut(entry) ? std::ceil(renderer.measureText(*entry.shortcut, fontSize).width) : 0.0F;
+  constexpr float kBadgeFont = 10.0F;
+  constexpr float kBadgePadding = 5.0F;
+
+  // Measure the trailing slot identically for auto-sizing and constrained rows.
+  float trailingWidth(Renderer& renderer, const ContextMenuControlEntry& entry, float fontSize, float scale) {
+    if (hasShortcut(entry)) {
+      return std::ceil(renderer.measureText(*entry.shortcut, fontSize).width);
+    }
+    if (!entry.badge) {
+      return 0.0F;
+    }
+    const auto size = renderer.measureText(entry.badge->text, kBadgeFont * scale, {FontWeight::Bold});
+    return std::ceil(size.width) + 2.0F * kBadgePadding * scale;
+  }
+
+  // Keep a badge's fill and contrast intact when the action is highlighted.
+  void addBadge(
+      Node& row, Renderer& renderer, const ContextMenuBadge& badge, float right, float width, float height, float scale
+  ) {
+    const float textWidth = width - 2.0F * kBadgePadding * scale;
+    if (textWidth <= 0.0F) {
+      return;
+    }
+    const float badgeHeight = std::min(height, 18.0F * scale);
+    auto pill = std::make_unique<Box>();
+    pill->setFill(fixedColorSpec(badge.fill));
+    pill->setRadius(6.0F * scale);
+    pill->setFrameSize(width, badgeHeight);
+    pill->setPosition(right - width, (height - badgeHeight) * 0.5F);
+    auto label = ui::label({
+        .text = badge.text,
+        .fontSize = kBadgeFont * scale,
+        .fontWeight = FontWeight::Bold,
+        .color = fixedColorSpec(readableTextColorForBackground(badge.fill)),
+        .maxWidth = textWidth,
+        .maxLines = 1,
+    });
+    label->measure(renderer);
+    label->setPosition((width - label->width()) * 0.5F, (badgeHeight - label->height()) * 0.5F);
+    pill->addChild(std::move(label));
+    row.addChild(std::move(pill));
   }
 
   bool isInteractive(const ContextMenuControlEntry& entry) {
@@ -305,6 +344,7 @@ float ContextMenuControl::preferredHeight() const {
   return preferredHeight(m_entries, m_maxVisible, m_contentScale, m_compact);
 }
 
+// Include trailing shortcuts or badges when sizing a popup to its contents.
 float ContextMenuControl::preferredWidth(
     Renderer& renderer, const std::vector<ContextMenuControlEntry>& entries, float scale, bool reserveToggleSpace,
     bool compact, bool bodyText
@@ -322,7 +362,7 @@ float ContextMenuControl::preferredWidth(
     const float leadingVisualWidth = leadingVisualSlot(entry, scale, fontSize);
     const FontWeight weight = entry.header ? FontWeight::Bold : FontWeight::Normal;
     const float textWidth = std::ceil(renderer.measureText(entry.label, fontSize, {weight}).width);
-    const float acceleratorWidth = shortcutWidth(renderer, entry, fontSize);
+    const float acceleratorWidth = trailingWidth(renderer, entry, fontSize, scale);
     const float acceleratorGap = acceleratorWidth > 0.0F ? Style::spaceMd * scale : 0.0F;
     const float sidePadding = 16.0F * scale + submenuSlot(entry, scale);
     maxRowWidth = std::max(
@@ -364,6 +404,7 @@ void ContextMenuControl::doLayout(Renderer& renderer) {
   Node::doLayout(renderer);
 }
 
+// Rebuild the row visuals and input targets within the available menu width.
 void ContextMenuControl::rebuild(Renderer& renderer) {
   uiAssertNotRendering("ContextMenuControl::rebuild");
   while (!children().empty()) {
@@ -496,11 +537,12 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
       const float naturalLabelWidth = std::ceil(
           renderer.measureText(entry.label, fontSize, {entry.header ? FontWeight::Bold : FontWeight::Normal}).width
       );
-      const float naturalGap = hasShortcut(entry) ? Style::spaceMd * scale : 0.0F;
+      const float trailing = trailingWidth(renderer, entry, fontSize, scale);
+      const float naturalGap = trailing > 0.0F ? Style::spaceMd * scale : 0.0F;
       const float acceleratorBudget = available > naturalGap
           ? std::max((available - naturalGap) * 0.45F, available - naturalLabelWidth - naturalGap)
           : 0.0F;
-      const float acceleratorWidth = std::min(acceleratorBudget, shortcutWidth(renderer, entry, fontSize));
+      const float acceleratorWidth = std::min(acceleratorBudget, trailing);
       const float acceleratorGap = acceleratorWidth > 0.0F ? Style::spaceMd * scale : 0.0F;
       const float labelWidth = std::max(0.0F, available - acceleratorWidth - acceleratorGap);
       auto label = ui::label({
@@ -522,7 +564,11 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
       );
       row->addChild(std::move(label));
 
-      if (acceleratorWidth > 0.0F) {
+      if (acceleratorWidth > 0.0F && entry.badge && !hasShortcut(entry)) {
+        addBadge(
+            *row, renderer, *entry.badge, rowWidth - 8.0F * scale - chevronSlot, acceleratorWidth, rowHeight, scale
+        );
+      } else if (acceleratorWidth > 0.0F) {
         auto shortcut = ui::label({
             .out = &shortcutPtr,
             .text = entry.shortcut,
