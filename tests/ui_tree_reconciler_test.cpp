@@ -339,6 +339,7 @@ int main() {
     ui::UiTreeNode button = makeNode("button");
     button.props.emplace("text", std::string("Menu"));
     button.props.emplace("onRightClick", std::string("openMenu"));
+    button.props.emplace("onMiddleClick", std::string("newWindow"));
     tree.children.push_back(button);
     reconciler.reconcile(host, tree, renderer);
 
@@ -358,6 +359,13 @@ int main() {
         && fired->pointerContext->serial == 77
         && fired->pointerContext->time == 90
     );
+    fired.reset();
+    control->inputArea()->dispatchPress(5.0F, 6.0F, BTN_MIDDLE, true, 25.0F, 30.0F, 79, 92);
+    control->inputArea()->dispatchPress(5.0F, 6.0F, BTN_MIDDLE, false, 25.0F, 30.0F, 80, 93);
+    TEST_CHECK(fired.has_value() && fired->fn == "newWindow");
+    tree.children[0].props.erase("onMiddleClick");
+    reconciler.reconcile(host, tree, renderer);
+    TEST_CHECK(control->inputArea()->acceptedButtons() == InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
   }
 
   // The global button-border style updates existing buttons and preserves custom widths.

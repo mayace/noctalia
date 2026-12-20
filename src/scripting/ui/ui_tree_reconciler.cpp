@@ -616,7 +616,7 @@ namespace ui {
                                                               "visible",     "text",    "glyph",        "fontSize",
                                                               "glyphSize",   "variant", "contentAlign", "enabled",
                                                               "selected",    "onClick", "onRightClick", "tooltip",
-                                                              "controlSize", "onHover"};
+                                                              "controlSize", "onHover", "onMiddleClick"};
       static const std::unordered_set<std::string> kGraph = {
           "width", "height", "flexGrow",  "opacity",     "visible",       "values",        "values2",
           "color", "color2", "lineWidth", "fillOpacity", "onPointerMove", "onPointerLeave"
@@ -736,6 +736,7 @@ namespace ui {
     Node* node = nullptr;
     std::string callbackName;             // last-wired button onClick / control onChange target
     std::string rightCallbackName;        // last-wired onRightClick target
+    std::string middleCallbackName;       // last-wired onMiddleClick target
     std::string hoverCallbackName;        // last-wired onHover target
     std::string submitCallbackName;       // last-wired input onSubmit target
     std::string dragEndCallbackName;      // last-wired slider onDragEnd target
@@ -2270,6 +2271,20 @@ namespace ui {
             m_sink(ControlCallback{name});
           }
         });
+      }
+      // An updated keyed button may no longer own the middle button.
+      if (const auto* middle = callbackProp(desired, "onMiddleClick")) {
+        if (*middle != slot.middleCallbackName) {
+          slot.middleCallbackName = *middle;
+          button->setOnMiddleClick([this, name = *middle] {
+            if (m_sink) {
+              m_sink(ControlCallback{name});
+            }
+          });
+        }
+      } else if (!slot.middleCallbackName.empty()) {
+        slot.middleCallbackName.clear();
+        button->setOnMiddleClick(nullptr);
       }
       if (const std::string* onRightClick = strProp(desired, "onRightClick");
           onRightClick != nullptr && *onRightClick != slot.rightCallbackName) {

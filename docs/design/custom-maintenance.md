@@ -2,6 +2,8 @@
 
 ## Ownership and integration points
 
+- **Button middle-click:** `lib/ui/controls/button.{h,cpp}` opts in to `BTN_MIDDLE` only for registered callbacks. `src/scripting/ui/ui_tree_reconciler.cpp` wires and clears `ui.button` callbacks across keyed updates. `src/scripting/luau_host.cpp` exposes `noctalia.layer.supportsButtonMiddleClick` so plugins can omit the unsupported property on older hosts.
+
 - **Layer keyboard capture:** `src/shell/plugin_layer/plugin_layer_keyboard.cpp` owns chord matching, repeats and releases. Register the file in `meson.build`. Keep held keys per `PluginLayer`, never global. `src/scripting/plugin_layer_config.{h,cpp}` parses `capture_keys`. `plugin_layer.cpp` offers events to capture before normal dispatch and clears held keys on keyboard disable, reload and teardown. `src/app/application_ui.cpp` forwards focus loss through `plugin_layer_host.cpp` to the affected surface. Preserve ordinary typing, composition, undeclared keys and panel Escape behavior.
 - **Layer wheel fallback:** `src/shell/plugin_layer/plugin_layer.cpp` dispatches axes to controls first. Only scripts declaring `onScroll(axis, steps, startsGesture)` get unconsumed whole steps, matching the bar widget callback. Keep accumulation per layer, clear on leave, input masking and reload, and leave scripts without a handler unchanged.
 - **Layer context menus:** `src/shell/plugin_layer/plugin_layer_menu.cpp` owns the native `ContextMenuPopup` per output. `layer.openContextMenu(request)` shares the panel parser in `src/scripting/plugin_bindings.cpp`. Call it synchronously in a `ui.button` or `ui.dragSource` `onRightClick`; it returns false without a live press serial. Use a named `onActivate(id, context)` callback and a scalar context. Check `layer.openContextMenu` before calling on stock builds. `plugin_layer.cpp` stamps requests and invalidates them on newer right-clicks, permission changes, reload and teardown. `plugin_layer_host.cpp` routes popup pointer input first; native keyboard dispatch is shared. Keep coordinates and press serials host-only.
@@ -45,6 +47,8 @@ git merge-tree --write-tree HEAD upstream/main
 Review changes to shared hooks and their callers even without textual conflicts. Check whether upstream now provides a custom capability before reconnecting it. Prefer the upstream implementation when it satisfies the same contract. Once approved, merge `upstream/main` into `custom`, not the reverse.
 
 ## Regression checks
+
+- **Button middle-click:** run `ui_tree_reconciler`, `input_area` and `input_dispatcher`. Verify middle-click dispatch, callback removal and preservation of right-click pointer context. In the dashboard dock, check left-click focus, right-click menu and middle-click New Window with a multi-window application.
 
 - **Layer changes:** run `just build` and `meson test -C build-debug --print-errorlogs plugin_manifest`. Test a focused layer with declared arrows and Escape: hold, release, type in a field, then change focus while holding a key. Verify no stuck repeats after hide/show, reload or output removal. Check a layer without capture and a panel with Escape dismissal.
 - **Layer wheel:** run `input_area` and `input_dispatcher`. With `cesar/workspace-navigator`, check wheel up/down, hover leave, Deck and Spread clicks and plugin disable. Verify a scrollable child takes priority before relying on the fallback for mixed controls.
