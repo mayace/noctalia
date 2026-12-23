@@ -8,6 +8,7 @@
 #include "scripting/plugin_panel_shell.h"
 #include "scripting/plugin_registry.h"
 #include "shell/dialogs/glyph_picker_dialog.h"
+#include "shell/settings/plugin_settings_sections.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_registry.h"
@@ -607,9 +608,11 @@ namespace settings {
     });
   }
 
+  // Keep expanded sections in the window's per-editor state across config rebuilds.
   void buildPluginSettingsEditor(
       Flex& body, const Config& cfg, SettingsControlFactory& factory, const std::string& pluginId,
-      const scripting::PluginManifest& manifest, bool showAdvanced, float scale
+      const scripting::PluginManifest& manifest, bool showAdvanced, float scale,
+      std::unordered_map<std::string, std::unordered_set<std::string>>& expandedByEditor
   ) {
     scripting::PluginTranslationCatalog translations;
     if (const auto pluginDir = scripting::PluginRegistry::instance().findPluginDir(pluginId)) {
@@ -640,12 +643,13 @@ namespace settings {
         specs.push_back(panelSpec);
       }
     }
+    auto [state, fresh] = expandedByEditor.try_emplace("plugin:" + pluginId);
+    PluginSettingsSections sections{body, translations, state->second, scale, fresh && cfg.shell.settingsExpandAllGroups};
     bool rendered = false;
     for (const auto& spec : specs) {
-      if (spec.advanced && !showAdvanced) {
-        continue;
-      }
-      if (!pluginSettingVisible(cfg, pluginId, spec, specs)) {
+      const bool visible = (!spec.advanced || showAdvanced) && pluginSettingVisible(cfg, pluginId, spec, specs);
+      Flex* target = sections.destination(spec, visible);
+      if (target == nullptr) {
         continue;
       }
       const std::vector<std::string> path = {"plugin_settings", pluginId, spec.schema.key};
@@ -661,10 +665,10 @@ namespace settings {
           .searchText = {},
       };
       if (spec.control == WidgetControlKind::StringList) {
-        factory.makeListBlock(body, entry, ListSetting{.items = valueAsStringList(value)});
+        factory.makeListBlock(*target, entry, ListSetting{.items = valueAsStringList(value)});
       } else if (spec.control == WidgetControlKind::StringMap) {
         factory.makeStringMapBlock(
-            body, entry,
+            *target, entry,
             StringMapSetting{
                 .entries = valueAsStringMap(value),
                 .keyPlaceholder = i18n::tr("settings.widgets.map-placeholders.key"),
@@ -672,7 +676,7 @@ namespace settings {
             }
         );
       } else {
-        factory.makeRow(body, entry, pluginSettingControl(factory, spec, value, path));
+        factory.makeRow(*target, entry, pluginSettingControl(factory, spec, value, path));
       }
       rendered = true;
     }

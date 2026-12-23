@@ -2324,6 +2324,7 @@ void SettingsWindow::openPluginSourceCreateEditor(std::optional<PluginSourceConf
   });
 }
 
+// Open the plugin's editor sheet and rebuild its visible controls on config changes.
 void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
   DeferredCall::callLater([this, pluginId = std::move(pluginId)] mutable {
     if (m_config == nullptr) {
@@ -2351,7 +2352,8 @@ void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
         return;
       }
       settings::buildPluginSettingsEditor(
-          body, m_config->config(), *m_editorSheetFactory, pluginId, *currentManifest, m_showAdvanced, uiScale()
+          body, m_config->config(), *m_editorSheetFactory, pluginId, *currentManifest, m_showAdvanced, uiScale(),
+          m_expandedWidgetGroups
       );
     });
   });

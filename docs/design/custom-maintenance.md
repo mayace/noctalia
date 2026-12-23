@@ -2,6 +2,8 @@
 
 ## Ownership and integration points
 
+- **Plugin settings sections:** `src/shell/settings/plugin_settings_sections.h` reads optional plugin translation keys `settings.section.<first_setting_key>` in manifest order. Each translated title starts a native collapsible card through the next marker. Put markers in `translations/en.json` for locale fallback. List parents before dependents: grouped fields also hide when a preceding parent is hidden. Empty sections are skipped. `settings_content_plugins.cpp` routes controls into cards; `settings_window_popups.cpp` supplies per-plugin expansion state across rebuilds. No manifest changes; unmarked plugins and stock shells keep flat lists.
+
 - **Button middle-click:** `lib/ui/controls/button.{h,cpp}` opts in to `BTN_MIDDLE` only for registered callbacks. `src/scripting/ui/ui_tree_reconciler.cpp` wires and clears `ui.button` callbacks across keyed updates. `src/scripting/luau_host.cpp` exposes `noctalia.layer.supportsButtonMiddleClick` so plugins can omit the unsupported property on older hosts.
 
 - **Layer keyboard capture:** `src/shell/plugin_layer/plugin_layer_keyboard.cpp` owns chord matching, repeats and releases. Register the file in `meson.build`. Keep held keys per `PluginLayer`, never global. `src/scripting/plugin_layer_config.{h,cpp}` parses `capture_keys`. `plugin_layer.cpp` offers events to capture before normal dispatch and clears held keys on keyboard disable, reload and teardown. `src/app/application_ui.cpp` forwards focus loss through `plugin_layer_host.cpp` to the affected surface. Preserve ordinary typing, composition, undeclared keys and panel Escape behavior.
@@ -48,6 +50,8 @@ git merge-tree --write-tree HEAD upstream/main
 Review changes to shared hooks and their callers even without textual conflicts. Check whether upstream now provides a custom capability before reconnecting it. Prefer the upstream implementation when it satisfies the same contract. Once approved, merge `upstream/main` into `custom`, not the reverse.
 
 ## Regression checks
+
+- **Plugin settings sections:** build `noctalia`, run `plugin_manifest` and lint the dashboard. Open Empty Workspace Dashboard settings, expand Overview and toggle highlighting. Verify nested widths/padding and whole window sections hide when their parent is disabled, values survive re-enabling, expanded groups survive control changes and a plugin without markers stays flat. Check the Advanced toggle and the shell’s initial expand-all preference.
 
 - **Drag-source middle-click:** run `ui_tree_reconciler`, `input_area` and `input_dispatcher`. Verify middle motion stays idle, removing the callback preserves right-click context, and whole-icon dragging in the dashboard does not launch the app.
 - **Button middle-click:** run `ui_tree_reconciler`, `input_area` and `input_dispatcher`. Verify middle-click dispatch, callback removal and preservation of right-click pointer context. In the dashboard dock, check left-click focus, right-click menu and middle-click New Window with a multi-window application.

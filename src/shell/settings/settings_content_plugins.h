@@ -77,9 +77,11 @@ namespace settings {
   // True when the plugin exposes anything the settings editor can show.
   bool pluginHasSettings(const scripting::PluginManifest& manifest);
 
+  // expandedByEditor owns each plugin's open section IDs for the window lifetime.
   void buildPluginSettingsEditor(
       Flex& body, const Config& cfg, SettingsControlFactory& factory, const std::string& pluginId,
-      const scripting::PluginManifest& manifest, bool showAdvanced, float scale
+      const scripting::PluginManifest& manifest, bool showAdvanced, float scale,
+      std::unordered_map<std::string, std::unordered_set<std::string>>& expandedByEditor
   );
 
 } // namespace settings
