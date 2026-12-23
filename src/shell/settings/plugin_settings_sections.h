@@ -3,9 +3,16 @@
 #include "scripting/plugin_i18n.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/widget_settings_registry.h"
+#include "ui/builders.h"
+#include "ui/controls/flex.h"
+#include "ui/controls/separator.h"
+#include "ui/palette.h"
+#include "ui/style.h"
 
 #include <string>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace settings {
 
@@ -22,6 +29,39 @@ namespace settings {
     Flex* card = nullptr;
     std::unordered_set<std::string> hidden;
 
+    // Track only the current branch so nesting never reorders manifest fields.
+    struct Branch {
+      std::string key;
+      Flex* container;
+      Flex* children = nullptr;
+    };
+    std::vector<Branch> path;
+
+    // Consecutive siblings share a single guide spanning their combined height.
+    Flex* childColumn(Flex& parent) const {
+      auto row = ui::row({.align = FlexAlign::Stretch, .gap = Style::spaceXs * scale});
+      row->addChild(
+          ui::separator({
+              .color = colorSpecFromRole(ColorRole::OutlineVariant),
+              .thickness = Style::borderWidth * scale,
+              .spacing = Style::spaceXs * scale,
+              .orientation = SeparatorOrientation::VerticalRule,
+              .gradientEdges = false,
+          })
+      );
+      Flex* column = nullptr;
+      row->addChild(
+          ui::column({
+              .out = &column,
+              .align = FlexAlign::Stretch,
+              .gap = Style::spaceSm * scale,
+              .flexGrow = 1.0F,
+          })
+      );
+      parent.addChild(std::move(row));
+      return column;
+    }
+
     // Read section boundaries even on hidden fields, but defer creating a card
     // until its first visible control. A null result skips this control.
     Flex* destination(const WidgetSettingSpec& spec, bool visible) {
@@ -30,6 +70,7 @@ namespace settings {
       if (translations.has(marker)) {
         section = marker;
         card = nullptr;
+        path.clear();
         if (expandInitially) {
           expanded.insert(section);
         }
@@ -39,10 +80,9 @@ namespace settings {
       }
       // In opt-in sections a stored value must not expose a child of a hidden
       // parent. Manifest visible_when references a single preceding field.
-      if (!visible
-          || (spec.visibleWhen
-              && spec.visibleWhen->any.size() == 1
-              && hidden.contains(spec.visibleWhen->any.front().key))) {
+      const auto* parent =
+          spec.visibleWhen && spec.visibleWhen->any.size() == 1 ? &spec.visibleWhen->any.front().key : nullptr;
+      if (!visible || (parent && hidden.contains(*parent))) {
         hidden.insert(key);
         return nullptr;
       }
@@ -55,7 +95,20 @@ namespace settings {
             .expandedGroups = expanded,
         });
       }
-      return card;
+      // Dependencies outside this section affect visibility, not indentation.
+      while (!path.empty() && (!parent || path.back().key != *parent)) {
+        path.pop_back();
+      }
+      Flex* target = card;
+      if (!path.empty()) {
+        auto& branch = path.back();
+        if (!branch.children) {
+          branch.children = childColumn(*branch.container);
+        }
+        target = branch.children;
+      }
+      path.push_back({key, target});
+      return target;
     }
   };
 
