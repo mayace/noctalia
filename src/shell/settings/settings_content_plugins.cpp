@@ -645,6 +645,7 @@ namespace settings {
     }
     auto [state, fresh] = expandedByEditor.try_emplace("plugin:" + pluginId);
     PluginSettingsSections sections{body, translations, state->second, scale, fresh && cfg.shell.settingsExpandAllGroups};
+    sections.countDependents(specs, showAdvanced);
     bool rendered = false;
     for (const auto& spec : specs) {
       const bool visible = (!spec.advanced || showAdvanced) && pluginSettingVisible(cfg, pluginId, spec, specs);
@@ -676,7 +677,9 @@ namespace settings {
             }
         );
       } else {
-        factory.makeRow(*target, entry, pluginSettingControl(factory, spec, value, path));
+        factory.makeRow(
+            *target, entry, pluginSettingControl(factory, spec, value, path), sections.dependencyBadge(spec.schema.key)
+        );
       }
       rendered = true;
     }

@@ -9,14 +9,16 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
+#include <memory>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace settings {
 
-  // One pass over the ordered editor fields. Translation markers are optional so
+  // Translation markers are optional so
   // the same manifest also works with shells that only render a flat list.
   struct PluginSettingsSections {
     Flex& root;
@@ -28,6 +30,40 @@ namespace settings {
     std::string section;
     Flex* card = nullptr;
     std::unordered_set<std::string> hidden;
+    std::unordered_map<std::string, std::size_t> dependentCounts;
+
+    // Manifest visible_when names one parent, regardless of the triggering values.
+    static const std::string* parentKey(const WidgetSettingSpec& spec) {
+      return spec.visibleWhen && spec.visibleWhen->any.size() == 1 ? &spec.visibleWhen->any.front().key : nullptr;
+    }
+
+    // Count direct children across cards before filtering by current values.
+    // Only advertise advanced children when the editor can display them.
+    void countDependents(const std::vector<WidgetSettingSpec>& specs, bool showAdvanced) {
+      for (const auto& spec : specs) {
+        if (const auto* parent = parentKey(spec); parent && (!spec.advanced || showAdvanced)) {
+          ++dependentCounts[*parent];
+        }
+      }
+    }
+
+    // The badge is informational, not a second toggle or a focus target.
+    std::unique_ptr<Flex> dependencyBadge(const std::string& key) const {
+      const auto count = dependentCounts.find(key);
+      if (section.empty() || count == dependentCounts.end()) {
+        return nullptr;
+      }
+      const auto color = colorSpecFromRole(ColorRole::OnSurfaceVariant);
+      const float size = Style::fontSizeBody * scale;
+      auto badge = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs * scale});
+      badge->addChild(
+          ui::glyph({.glyph = "git-branch", .glyphSize = size, .color = color, .width = size, .height = size})
+      );
+      badge->addChild(
+          ui::label({.text = std::to_string(count->second), .fontSize = Style::fontSizeCaption * scale, .color = color})
+      );
+      return badge;
+    }
 
     // Track only the current branch so nesting never reorders manifest fields.
     struct Branch {
@@ -80,8 +116,7 @@ namespace settings {
       }
       // In opt-in sections a stored value must not expose a child of a hidden
       // parent. Manifest visible_when references a single preceding field.
-      const auto* parent =
-          spec.visibleWhen && spec.visibleWhen->any.size() == 1 ? &spec.visibleWhen->any.front().key : nullptr;
+      const auto* parent = parentKey(spec);
       if (!visible || (parent && hidden.contains(*parent))) {
         hidden.insert(key);
         return nullptr;

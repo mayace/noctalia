@@ -37,7 +37,11 @@ namespace settings {
     [[nodiscard]] std::unique_ptr<Button>
     makeResetButton(const std::vector<std::string>& path, std::function<void()> onConfirmed);
 
-    void makeRow(Flex& section, const SettingEntry& entry, std::unique_ptr<Node> control);
+    // Optional titleAccessory follows the label; ordinary rows omit it.
+    void makeRow(
+        Flex& section, const SettingEntry& entry, std::unique_ptr<Node> control,
+        std::unique_ptr<Node> titleAccessory = nullptr
+    );
 
     [[nodiscard]] std::unique_ptr<Toggle> makeToggle(
         bool checked, bool enabled, const std::vector<std::string>& path,

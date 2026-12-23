@@ -247,7 +247,10 @@ namespace settings {
     );
   }
 
-  void SettingsControlFactory::makeRow(Flex& section, const SettingEntry& entry, std::unique_ptr<Node> control) {
+  // Build a settings row with an optional accessory beside its title.
+  void SettingsControlFactory::makeRow(
+      Flex& section, const SettingEntry& entry, std::unique_ptr<Node> control, std::unique_ptr<Node> titleAccessory
+  ) {
     auto& ctx = m_ctx;
     const float scale = m_scale;
     const Config& cfg = m_ctx.config;
@@ -269,6 +272,9 @@ namespace settings {
     titleRow->addChild(
         makeLabel(entry.title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold)
     );
+    if (titleAccessory) {
+      titleRow->addChild(std::move(titleAccessory));
+    }
     if (entry.advanced) {
       titleRow->addChild(makeAdvancedBadge());
     }
