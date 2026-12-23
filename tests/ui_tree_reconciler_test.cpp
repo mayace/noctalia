@@ -1705,6 +1705,7 @@ int main() {
     auto& props = tree.children.front().props;
     props.emplace("onClick", std::string("click"));
     props.emplace("onRightClick", std::string("right"));
+    props.emplace("onMiddleClick", std::string("middle"));
     props.emplace("onHover", std::string("hover"));
     props.emplace("focusable", true);
     tree.children.back().props.emplace("onClick", std::string("next"));
@@ -1735,6 +1736,16 @@ int main() {
       const auto button = [&](unsigned code, bool down, float dx = 0) {
         dispatcher.pointerButton(x + dx, y, code, down, 1, 1, false);
       };
+      // Middle motion must not arm the drag controller or dispatch a left click.
+      button(BTN_MIDDLE, true);
+      dispatcher.pointerMotion(x + 15, y, 1);
+      TEST_CHECK(source->controller()->state() == DragDropController::State::Idle);
+      button(BTN_MIDDLE, false, 2);
+      TEST_CHECK((events == std::vector<std::string>{"hover:true:card", "middle::"}));
+      events.clear();
+      props.erase("onMiddleClick");
+      reconciler.reconcile(host, tree, renderer);
+      TEST_CHECK(children.front().get() == source && !area->acceptsButton(BTN_MIDDLE));
       // A native popup needs the original press serial and anchor, not the release.
       dispatcher.pointerButton(x, y, BTN_RIGHT, true, 77, 91, false);
       dispatcher.pointerMotion(x + 15, y, 1);
@@ -1744,9 +1755,7 @@ int main() {
       button(BTN_RIGHT, true);
       button(BTN_RIGHT, false, 120);
       dispatcher.pointerMotion(x, y, 1);
-      TEST_CHECK(
-          (events == std::vector<std::string>{"hover:true:card", "right::", "hover:false:card", "hover:true:card"})
-      );
+      TEST_CHECK((events == std::vector<std::string>{"right::", "hover:false:card", "hover:true:card"}));
       events.clear();
       button(BTN_LEFT, true);
       dispatcher.pointerMotion(x + 1, y, 1);

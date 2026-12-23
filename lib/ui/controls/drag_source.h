@@ -38,6 +38,7 @@ public:
   // Pass scene coordinates and the input serial directly to native popup requests.
   using RightClick = std::function<void(float x, float y, std::uint32_t serial, std::uint32_t time)>;
   void setOnRightClick(RightClick handler);
+  void setOnMiddleClick(std::function<void()> handler);
   void setOnHover(std::function<void(bool)> handler);
   void setFocusable(bool focusable);
   // Optional script handler names; empty names opt out of lifecycle events.
@@ -79,6 +80,8 @@ private:
   std::string m_onDragEnd;
   std::function<void()> m_onClick;
   RightClick m_onRightClick;
+  std::function<void()> m_onMiddleClick;
+  void updateAcceptedButtons();
   std::function<void(bool)> m_onHover;
   Box* m_focusRing = nullptr;
   float m_sourceOpacity = 1.0F;

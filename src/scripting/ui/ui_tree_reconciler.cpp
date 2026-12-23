@@ -650,7 +650,7 @@ namespace ui {
           "paddingH",        "paddingV",       "align",      "justify",  "fill",    "radius",      "border",
           "borderWidth",     "minWidth",       "minHeight",  "dragType", "payload", "enabled",     "tooltip",
           "previewAncestor", "liftFromLayout", "grabCursor", "onClick",  "clip",    "onDragStart", "onDragEnd",
-          "onRightClick",    "onHover",        "focusable"
+          "onRightClick",    "onHover",        "focusable",     "onMiddleClick"
       };
       static const std::unordered_set<std::string> kDropZone = {
           "width",       "height",       "flexGrow",  "opacity", "visible", "gap",    "padding",
@@ -1672,6 +1672,23 @@ namespace ui {
     const double* width = numProp(desired, "width");
     const double* height = numProp(desired, "height");
 
+    // Both controls must release the middle button when a keyed update drops the callback.
+    const auto wireMiddleClick = [&](auto* control) {
+      if (const auto* middle = callbackProp(desired, "onMiddleClick")) {
+        if (*middle != slot.middleCallbackName) {
+          slot.middleCallbackName = *middle;
+          control->setOnMiddleClick([this, name = *middle] {
+            if (m_sink) {
+              m_sink(ControlCallback{name});
+            }
+          });
+        }
+      } else if (!slot.middleCallbackName.empty()) {
+        slot.middleCallbackName.clear();
+        control->setOnMiddleClick(nullptr);
+      }
+    };
+
     if (desired.type == "drag_source") {
       auto* source = static_cast<DragSource*>(node);
       if (auto error = validateDragDropProps(desired)) {
@@ -1733,6 +1750,7 @@ namespace ui {
         warnMistypedOptionalProp(desired, "focusable", "a boolean");
       }
       source->setFocusable(focusable != nullptr && *focusable && !slot.callbackName.empty());
+      wireMiddleClick(source);
       if (const auto* right = callbackProp(desired, "onRightClick")) {
         if (*right != slot.rightCallbackName) {
           slot.rightCallbackName = *right;
@@ -2272,20 +2290,7 @@ namespace ui {
           }
         });
       }
-      // An updated keyed button may no longer own the middle button.
-      if (const auto* middle = callbackProp(desired, "onMiddleClick")) {
-        if (*middle != slot.middleCallbackName) {
-          slot.middleCallbackName = *middle;
-          button->setOnMiddleClick([this, name = *middle] {
-            if (m_sink) {
-              m_sink(ControlCallback{name});
-            }
-          });
-        }
-      } else if (!slot.middleCallbackName.empty()) {
-        slot.middleCallbackName.clear();
-        button->setOnMiddleClick(nullptr);
-      }
+      wireMiddleClick(button);
       if (const std::string* onRightClick = strProp(desired, "onRightClick");
           onRightClick != nullptr && *onRightClick != slot.rightCallbackName) {
         slot.rightCallbackName = *onRightClick;

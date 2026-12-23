@@ -2622,6 +2622,9 @@ namespace {
     // Old hosts only accept onMiddleClick on pixel streams, not ui.button.
     lua_pushboolean(L, true);
     lua_setfield(L, -2, "supportsButtonMiddleClick");
+    // Button-only hosts still need separate grips for draggable app icons.
+    lua_pushboolean(L, true);
+    lua_setfield(L, -2, "supportsDragSourceMiddleClick");
     // Older menu hosts ignore badges, so plugins need a text-only fallback.
     lua_pushboolean(L, 1);
     lua_setfield(L, -2, "supportsContextMenuBadges");
