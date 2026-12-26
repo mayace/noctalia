@@ -6,11 +6,12 @@ For development, run Noctalia directly from the checkout. Unlike Umbriel, Noctal
 
 ## Build and test
 
-Keep your installed shell running during compilation. Debug is the default, and `just build` configures `build-debug/` on first use.
+On the `custom` branch, keep your installed shell running during compilation. Use `build-custom/` for development, testing and deployment. The first build configures a standard debug build (no optimization or LTO, tests enabled, warnings as errors). An existing custom release cache is reconfigured in place, triggering a one-time rebuild.
 
 ```sh
-just build
-just test  # Optional: build and run the unit tests
+just custom-build
+just custom-test                    # Builds first if necessary, then runs all tests
+just custom-test plugin_manifest    # Or select tests by name
 ```
 
 ## Switch to the debug shell
@@ -24,7 +25,7 @@ lock="$XDG_RUNTIME_DIR/noctalia-${WAYLAND_DISPLAY:-wayland-0}.lock"
 lslocks --notruncate -n -o PID,PATH | awk -v lock="$lock" '$2 == lock'
 ```
 
-If no row appears, don't guess a PID. Try `just run` first. If a row appears, use the PID in the first column:
+If no row appears, don't guess a PID. Try `just custom-dev` first. If a row appears, use the PID in the first column:
 
 - **Umbriel autostart or manual launch:** run `kill -TERM <PID>`, replacing `<PID>` with the number shown. Avoid `killall noctalia`: it can stop your other sessions too.
 - **Systemd user service:** check `systemctl --user show noctalia.service -p MainPID`. Only if it matches the lock holder, run `systemctl --user stop noctalia.service`. Stopping the service can also stop applications launched inside its unit.
@@ -32,29 +33,27 @@ If no row appears, don't guess a PID. Try `just run` first. If a row appears, us
 Once the shell exits, start the debug build:
 
 ```sh
-just run
+just custom-dev
 ```
 
-After editing code, press `Ctrl+C` and repeat `just run`. It rebuilds changed files before launching `./build-debug/noctalia`. If you see `noctalia is already running`, check the lock holder again. Don't delete the lock file: its presence alone doesn't mean the shell is running.
+After editing code, press `Ctrl+C` and repeat `just custom-dev`. It rebuilds changed files before launching `./build-custom/noctalia`. If you see `noctalia is already running`, check the lock holder again. Don't delete the lock file: its presence alone doesn't mean the shell is running.
 
 ## Return to the installed shell
 
-Press `Ctrl+C` to stop the debug build. If you stopped the systemd service, run `systemctl --user start noctalia.service`. Otherwise, launch the installed binary directly:
-
-```sh
-/usr/bin/noctalia
-```
+Press `Ctrl+C` to stop the debug build. If you stopped the systemd service, run `systemctl --user start noctalia.service`. Otherwise, use `just custom-run` for the installed custom shell or `/usr/bin/noctalia` for the stock package.
 
 This workflow leaves your Umbriel autostart settings unchanged.
 
-## Release build
+## Optional upstream builds
+
+The upstream `just build`, `just test` and `just run` still default to `build-debug/`. They do not reuse `build-custom/`. Only use these or the following release commands when you want a separate build:
 
 ```sh
 just build release
 just run release  # Stop the current shell first, as above
 ```
 
-## Custom release in `/opt` (recommended for the `custom` branch)
+## Install the same debug build in `/opt`
 
 Reserve `/opt/noctalia-custom/` for this build. It leaves `/usr/bin/noctalia` and your autostart settings unchanged. Both binaries still use the same user configuration and plugins.
 
@@ -65,7 +64,7 @@ just custom-build    # Optional: compile without installing
 just custom-install  # First install or incremental update (includes the build)
 ```
 
-The first build configures `build-custom/` for release with LTO. Keep this directory for incremental updates and removal. Use `just custom-build`, not `just build custom`: the generic recipe would configure a debug build with a different prefix.
+`custom-install` checks for changes, then installs without rebuilding again. With unchanged inputs, it installs the same shell you ran with `just custom-dev`. Keep `build-custom/` for incremental updates and removal. Do not use `just build custom`: the upstream recipe can configure a different prefix or change the test settings.
 
 Stop the current shell as described under “Switch to the debug shell”, then run:
 

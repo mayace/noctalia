@@ -11,4 +11,6 @@ Read [Custom maintenance](docs/design/custom-maintenance.md) before changing cus
 
 ## Verify changes
 
+On `custom`, use `just custom-build`, `just custom-test [test names...]` and `just custom-dev` instead of the upstream `just build`, `just test` and `just run`. All three use the same debug build in `build-custom/` as `just custom-install`. For isolated probes that support it, set `BUILD_DIR=build-custom`.
+
 Run the relevant [regression checks](docs/design/custom-maintenance.md#regression-checks) after changes or upstream integration. Report skipped checks. A clean merge does not establish runtime compatibility.
